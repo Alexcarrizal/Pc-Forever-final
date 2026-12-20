@@ -1,0 +1,368 @@
+{
+  "entities": {
+    "Category": {
+      "title": "Category",
+      "description": "Public product category or subcategory in the PC Forever catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "sort_order": { "type": "number" },
+        "parent_id": { "type": "string", "maxLength": 128 },
+        "pricing_margin_id": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "sort_order", "created_at", "updated_at"]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Public hardware or accessory brand.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "created_at", "updated_at"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Publicly visible catalog product. Never stores private supplier cost data.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "sku": { "type": "string", "maxLength": 60 },
+        "category_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "brand_id": { "type": "string", "maxLength": 128 },
+        "price": { "type": "number" },
+        "old_price": { "type": "number" },
+        "transfer_price": { "type": "number" },
+        "card_price": { "type": "number" },
+        "wholesale_price": { "type": "number" },
+        "stock": { "type": "number" },
+        "inventory_mode": { "type": "string", "enum": ["tracked", "backorder", "untracked"] },
+        "rating": { "type": "number" },
+        "badge": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 20000 },
+        "processor": { "type": "string", "maxLength": 500 },
+        "ram": { "type": "string", "maxLength": 500 },
+        "storage": { "type": "string", "maxLength": 500 },
+        "motherboard": { "type": "string", "maxLength": 500 },
+        "pc_case": { "type": "string", "maxLength": 500 },
+        "power_supply": { "type": "string", "maxLength": 500 },
+        "graphics_card": { "type": "string", "maxLength": 500 },
+        "operating_system": { "type": "string", "maxLength": 500 },
+        "warranty": { "type": "string", "maxLength": 500 },
+        "extras": { "type": "string", "maxLength": 5000 },
+        "image_url": { "type": "string", "maxLength": 2000 },
+        "gallery": { "type": "array" },
+        "video_url": { "type": "string", "maxLength": 2000 },
+        "weight_kg": { "type": "number" },
+        "length_cm": { "type": "number" },
+        "width_cm": { "type": "number" },
+        "height_cm": { "type": "number" },
+        "specs": { "type": "string", "maxLength": 20000 },
+        "is_active": { "type": "boolean" },
+        "is_featured": { "type": "boolean" },
+        "is_offer": { "type": "boolean" },
+        "free_shipping": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "category_id", "price", "stock", "inventory_mode", "is_active", "is_featured", "free_shipping", "created_at", "updated_at"]
+    },
+    "ProductPricing": {
+      "title": "ProductPricing",
+      "description": "Admin-only private supplier cost, USD exchange rate, and margin settings for a product.",
+      "type": "object",
+      "properties": {
+        "product_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cost_price": { "type": "number" },
+        "cost_currency": { "type": "string", "enum": ["MXN", "USD"] },
+        "cost_amount": { "type": "number" },
+        "exchange_rate": { "type": "number" },
+        "add_iva": { "type": "boolean" },
+        "target_margin": { "type": "number" },
+        "wholesale_margin": { "type": "number" },
+        "margin_manual": { "type": "boolean" },
+        "price_manual": { "type": "boolean" },
+        "supplier_url": { "type": "string", "maxLength": 2000 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["product_id", "cost_currency", "add_iva", "margin_manual", "price_manual", "created_at", "updated_at"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Promotional banner displayed on the storefront.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "image_url": { "type": "string", "maxLength": 2000 },
+        "link_url": { "type": "string", "maxLength": 2000 },
+        "cta_label": { "type": "string", "maxLength": 60 },
+        "sort_order": { "type": "number" },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "sort_order", "is_active", "created_at", "updated_at"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Technical service offered by PC Forever.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "price": { "type": "string", "maxLength": 80 },
+        "sort_order": { "type": "number" },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "description", "price", "sort_order", "is_active", "created_at", "updated_at"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public storefront configuration singleton.",
+      "type": "object",
+      "properties": {
+        "maintenance_mode": { "type": "boolean" },
+        "maintenance_title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "maintenance_message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "transfer_enabled": { "type": "boolean" },
+        "transfer_discount": { "type": "number" },
+        "wholesale_enabled": { "type": "boolean" },
+        "wholesale_discount": { "type": "number" },
+        "wholesale_min_qty": { "type": "number" },
+        "msi_enabled_months": { "type": "array" },
+        "enabled_payment_methods": { "type": "array" },
+        "layaway_enabled": { "type": "boolean" },
+        "layaway_info_text": { "type": "string", "maxLength": 600 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenance_mode", "maintenance_title", "maintenance_message", "updated_at"]
+    },
+    "PricingSettings": {
+      "title": "PricingSettings",
+      "description": "Admin-only private pricing configuration singleton.",
+      "type": "object",
+      "properties": {
+        "usd_exchange_rate": { "type": "number" },
+        "usd_exchange_rate_updated_at": { "type": "string", "maxLength": 64 },
+        "rounding": { "type": "string", "enum": ["none", "peso", "five", "ten", "99", "00"] },
+        "min_margin": { "type": "number" },
+        "card_fee": { "type": "number" },
+        "payment_fee": { "type": "number" },
+        "payment_fixed_fee": { "type": "number" },
+        "payment_fee_iva": { "type": "number" },
+        "msi_enabled": { "type": "boolean" },
+        "msi_min_amount": { "type": "number" },
+        "msi_rates": { "type": "object" },
+        "payment_channel_rates": { "type": "object" },
+        "commission_absorption_policies": { "type": "object" },
+        "financing_tariff_reference": { "type": "string", "maxLength": 240 },
+        "financing_tariff_updated_at": { "type": "string", "maxLength": 64 },
+        "other_fee": { "type": "number" },
+        "green_threshold": { "type": "number" },
+        "yellow_threshold": { "type": "number" },
+        "wholesale_mode": { "type": "string", "enum": ["discount", "margin"] },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rounding", "min_margin", "updated_at"]
+    },
+    "PricingMargin": {
+      "title": "PricingMargin",
+      "description": "Admin-only reusable margin group for categories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "margin": { "type": "number" },
+        "wholesale_margin": { "type": "number" },
+        "sort_order": { "type": "number" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "margin", "sort_order", "created_at", "updated_at"]
+    },
+    "AssemblyQuote": {
+      "title": "AssemblyQuote",
+      "description": "Admin-only PC assembly quotation with cost and margin snapshot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "folio": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "project_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "customer_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "customer_contact": { "type": "string", "maxLength": 300 },
+        "validity_days": { "type": "number" },
+        "gain_percent": { "type": "number" },
+        "items": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 10000 },
+        "cost_total": { "type": "number" },
+        "profit_total": { "type": "number" },
+        "total": { "type": "number" },
+        "archived_at": { "type": "string", "maxLength": 64 },
+        "archived_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "folio", "project_name", "customer_name", "validity_days", "gain_percent", "items", "cost_total", "profit_total", "total", "created_at", "updated_at"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer-safe order summary readable by the owning customer and admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order_number": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "user_id": { "type": "string", "maxLength": 128 },
+        "customer_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "customer_email": { "type": "string", "maxLength": 200 },
+        "customer_phone": { "type": "string", "maxLength": 60 },
+        "sales_channel": { "type": "string", "maxLength": 60 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount_amount": { "type": "number" },
+        "shipping_cost": { "type": "number" },
+        "shipping_cost_pending": { "type": "boolean" },
+        "fee": { "type": "number" },
+        "total": { "type": "number" },
+        "shipping_method": { "type": "string", "maxLength": 60 },
+        "shipping_address": { "type": "string", "maxLength": 600 },
+        "shipping_postal_code": { "type": "string", "maxLength": 20 },
+        "shipping_references": { "type": "string", "maxLength": 600 },
+        "shipping_carrier": { "type": "string", "maxLength": 120 },
+        "tracking_number": { "type": "string", "maxLength": 120 },
+        "payment_method": { "type": "string", "maxLength": 60 },
+        "payment_channel": { "type": "string", "maxLength": 60 },
+        "msi_months": { "type": "number" },
+        "payment_reference": { "type": "string", "maxLength": 200 },
+        "payment_confirmed_at": { "type": "string", "maxLength": 64 },
+        "cancelled_at": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "paid", "shipped", "delivered", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "order_number", "customer_name", "items", "subtotal", "discount_amount", "shipping_cost", "shipping_cost_pending", "fee", "total", "status", "created_at", "updated_at"]
+    },
+    "OrderAdminRecord": {
+      "title": "OrderAdminRecord",
+      "description": "Admin-only private financial accounting, audit events, snapshots, and inventory movements for an order.",
+      "type": "object",
+      "properties": {
+        "order_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accounting": { "type": "object" },
+        "accounting_history": { "type": "array" },
+        "order_items": { "type": "array" },
+        "assembly_snapshots": { "type": "array" },
+        "assembly_snapshot_history": { "type": "array" },
+        "assembly_snapshot_events": { "type": "array" },
+        "events": { "type": "array" },
+        "inventory_movements": { "type": "array" },
+        "operation_keys": { "type": "array" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["order_id", "created_at", "updated_at"]
+    },
+    "Profile": {
+      "title": "Profile",
+      "description": "User profile document restricted to owner and admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "full_name": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 200 },
+        "avatar_url": { "type": "string", "maxLength": 500 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "created_at", "updated_at"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted admin role assignment document.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "role", "created_at"]
+    }
+  },
+  "firestore": {
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Public product categories and subcategories."
+    },
+    "/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Public product brands."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public catalog products without private supplier costs."
+    },
+    "/product_pricing/{productId}": {
+      "schema": { "$ref": "#/entities/ProductPricing" },
+      "description": "Admin-only private supplier costs and margin rules."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Storefront promotional banners."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Technical services catalog."
+    },
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Public storefront configuration."
+    },
+    "/pricing_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PricingSettings" },
+      "description": "Admin-only pricing, rounding, exchange rate, and commission settings."
+    },
+    "/pricing_margins/{marginId}": {
+      "schema": { "$ref": "#/entities/PricingMargin" },
+      "description": "Admin-only reusable category margin templates."
+    },
+    "/assembly_quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/AssemblyQuote" },
+      "description": "Admin-only custom PC assembly quotes."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer-safe order records readable by owner and admins."
+    },
+    "/order_admin_records/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderAdminRecord" },
+      "description": "Admin-only order accounting, snapshots, and audit trails."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "PII-isolated customer and admin user profiles."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted RBAC admin membership documents."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "PC Forever",
+  "description": "Tienda online de computadoras, componentes y servicio técnico en México.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

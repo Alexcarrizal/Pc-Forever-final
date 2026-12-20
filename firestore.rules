@@ -1,0 +1,718 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives
+    // -------------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() in ["carrizalalex@gmail.com", "adminpcforever@gmail.com"]
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(val) {
+      return val is string && val.size() >= 1 && val.size() <= 120 && val.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      let val = data.get(field, null);
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      let val = data.get(field, null);
+      return val == null || (val is number && val >= minVal && val <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      let val = data.get(field, null);
+      return val == null || val is bool;
+    }
+
+    function isOptionalStringList(data, field, maxItems, maxItemLen) {
+      let val = data.get(field, null);
+      return val == null || (
+        val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || (val[0] is string && val[0].size() <= maxItemLen))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+
+    function isValidCategory(data, docId) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'sort_order', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'slug', 'name', 'description', 'sort_order', 'parent_id', 'pricing_margin_id', 'created_at', 'updated_at']) &&
+        data.id == docId &&
+        isValidSlug(data.slug) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isOptionalString(data, 'description', 600) &&
+        data.sort_order is number && data.sort_order >= 0 && data.sort_order <= 999 &&
+        isOptionalString(data, 'parent_id', 128) &&
+        isOptionalString(data, 'pricing_margin_id', 128) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidBrand(data, docId) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'slug', 'name', 'created_at', 'updated_at']) &&
+        data.id == docId &&
+        isValidSlug(data.slug) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidProduct(data, docId) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'category_id', 'price', 'stock', 'inventory_mode', 'is_active', 'is_featured', 'free_shipping', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'name', 'sku', 'category_id', 'brand_id',
+          'price', 'old_price', 'transfer_price', 'card_price', 'wholesale_price',
+          'stock', 'inventory_mode', 'rating', 'badge', 'description',
+          'processor', 'ram', 'storage', 'motherboard', 'pc_case',
+          'power_supply', 'graphics_card', 'operating_system', 'warranty', 'extras',
+          'image_url', 'gallery', 'video_url',
+          'weight_kg', 'length_cm', 'width_cm', 'height_cm', 'specs',
+          'is_active', 'is_featured', 'is_offer', 'free_shipping',
+          'created_at', 'updated_at'
+        ]) &&
+        data.id == docId &&
+        isValidSlug(data.slug) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isOptionalString(data, 'sku', 60) &&
+        isValidId(data.category_id) &&
+        isOptionalString(data, 'brand_id', 128) &&
+        data.price is number && data.price >= 0 && data.price <= 9999999 &&
+        isOptionalNumber(data, 'old_price', 0, 9999999) &&
+        isOptionalNumber(data, 'transfer_price', 0, 9999999) &&
+        isOptionalNumber(data, 'card_price', 0, 9999999) &&
+        isOptionalNumber(data, 'wholesale_price', 0, 9999999) &&
+        data.stock is number && data.stock >= 0 && data.stock <= 999999 &&
+        data.inventory_mode is string && data.inventory_mode in ['tracked', 'backorder', 'untracked'] &&
+        isOptionalNumber(data, 'rating', 0, 5) &&
+        isOptionalString(data, 'badge', 40) &&
+        isOptionalString(data, 'description', 20000) &&
+        isOptionalString(data, 'processor', 500) &&
+        isOptionalString(data, 'ram', 500) &&
+        isOptionalString(data, 'storage', 500) &&
+        isOptionalString(data, 'motherboard', 500) &&
+        isOptionalString(data, 'pc_case', 500) &&
+        isOptionalString(data, 'power_supply', 500) &&
+        isOptionalString(data, 'graphics_card', 500) &&
+        isOptionalString(data, 'operating_system', 500) &&
+        isOptionalString(data, 'warranty', 500) &&
+        isOptionalString(data, 'extras', 5000) &&
+        isOptionalString(data, 'image_url', 2000) &&
+        isOptionalStringList(data, 'gallery', 12, 2000) &&
+        isOptionalString(data, 'video_url', 2000) &&
+        isOptionalNumber(data, 'weight_kg', 0, 200) &&
+        isOptionalNumber(data, 'length_cm', 0, 300) &&
+        isOptionalNumber(data, 'width_cm', 0, 300) &&
+        isOptionalNumber(data, 'height_cm', 0, 300) &&
+        isOptionalString(data, 'specs', 20000) &&
+        data.is_active is bool &&
+        data.is_featured is bool &&
+        isOptionalBool(data, 'is_offer') &&
+        data.free_shipping is bool &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidProductPricing(data, docId) {
+      return data.keys().hasAll(['product_id', 'cost_currency', 'add_iva', 'margin_manual', 'price_manual', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly([
+          'product_id', 'cost_price', 'cost_currency', 'cost_amount', 'exchange_rate',
+          'add_iva', 'target_margin', 'wholesale_margin', 'margin_manual', 'price_manual',
+          'supplier_url', 'created_at', 'updated_at'
+        ]) &&
+        data.product_id == docId &&
+        isOptionalNumber(data, 'cost_price', 0, 9999999) &&
+        data.cost_currency is string && data.cost_currency in ['MXN', 'USD'] &&
+        isOptionalNumber(data, 'cost_amount', 0, 9999999) &&
+        isOptionalNumber(data, 'exchange_rate', 0, 1000) &&
+        data.add_iva is bool &&
+        isOptionalNumber(data, 'target_margin', 0, 95) &&
+        isOptionalNumber(data, 'wholesale_margin', 0, 95) &&
+        data.margin_manual is bool &&
+        data.price_manual is bool &&
+        isOptionalString(data, 'supplier_url', 2000) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidBanner(data, docId) {
+      return data.keys().hasAll(['id', 'title', 'sort_order', 'is_active', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'title', 'subtitle', 'image_url', 'link_url', 'cta_label', 'sort_order', 'is_active', 'created_at', 'updated_at']) &&
+        data.id == docId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isOptionalString(data, 'subtitle', 240) &&
+        isOptionalString(data, 'image_url', 2000) &&
+        isOptionalString(data, 'link_url', 2000) &&
+        isOptionalString(data, 'cta_label', 60) &&
+        data.sort_order is number && data.sort_order >= 0 && data.sort_order <= 999 &&
+        data.is_active is bool &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidService(data, docId) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'description', 'price', 'sort_order', 'is_active', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'slug', 'name', 'description', 'price', 'sort_order', 'is_active', 'created_at', 'updated_at']) &&
+        data.id == docId &&
+        isValidSlug(data.slug) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() <= 600 &&
+        data.price is string && data.price.size() <= 80 &&
+        data.sort_order is number && data.sort_order >= 0 && data.sort_order <= 999 &&
+        data.is_active is bool &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['maintenance_mode', 'maintenance_title', 'maintenance_message', 'updated_at']) &&
+        data.keys().hasOnly([
+          'maintenance_mode', 'maintenance_title', 'maintenance_message',
+          'transfer_enabled', 'transfer_discount',
+          'wholesale_enabled', 'wholesale_discount', 'wholesale_min_qty',
+          'msi_enabled_months', 'enabled_payment_methods',
+          'layaway_enabled', 'layaway_info_text', 'updated_at'
+        ]) &&
+        data.maintenance_mode is bool &&
+        data.maintenance_title is string && data.maintenance_title.size() >= 1 && data.maintenance_title.size() <= 120 &&
+        data.maintenance_message is string && data.maintenance_message.size() >= 1 && data.maintenance_message.size() <= 600 &&
+        isOptionalBool(data, 'transfer_enabled') &&
+        isOptionalNumber(data, 'transfer_discount', 0, 50) &&
+        isOptionalBool(data, 'wholesale_enabled') &&
+        isOptionalNumber(data, 'wholesale_discount', 0, 80) &&
+        isOptionalNumber(data, 'wholesale_min_qty', 1, 9999) &&
+        (!('msi_enabled_months' in data) || (data.msi_enabled_months is list && data.msi_enabled_months.size() <= 12)) &&
+        isOptionalStringList(data, 'enabled_payment_methods', 12, 60) &&
+        isOptionalBool(data, 'layaway_enabled') &&
+        isOptionalString(data, 'layaway_info_text', 600) &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidPricingSettings(data) {
+      return data.keys().hasAll(['rounding', 'min_margin', 'updated_at']) &&
+        data.keys().hasOnly([
+          'usd_exchange_rate', 'usd_exchange_rate_updated_at',
+          'rounding', 'min_margin', 'card_fee', 'payment_fee', 'payment_fixed_fee', 'payment_fee_iva',
+          'msi_enabled', 'msi_min_amount', 'msi_rates', 'payment_channel_rates',
+          'commission_absorption_policies', 'financing_tariff_reference', 'financing_tariff_updated_at',
+          'other_fee', 'green_threshold', 'yellow_threshold', 'wholesale_mode', 'updated_at'
+        ]) &&
+        isOptionalNumber(data, 'usd_exchange_rate', 0, 1000) &&
+        isOptionalString(data, 'usd_exchange_rate_updated_at', 64) &&
+        data.rounding is string && data.rounding in ['none', 'peso', 'five', 'ten', '99', '00'] &&
+        data.min_margin is number && data.min_margin >= 0 && data.min_margin <= 95 &&
+        isOptionalNumber(data, 'card_fee', 0, 50) &&
+        isOptionalNumber(data, 'payment_fee', 0, 50) &&
+        isOptionalNumber(data, 'payment_fixed_fee', 0, 1000) &&
+        isOptionalNumber(data, 'payment_fee_iva', 0, 50) &&
+        isOptionalBool(data, 'msi_enabled') &&
+        isOptionalNumber(data, 'msi_min_amount', 0, 9999999) &&
+        (!('msi_rates' in data) || data.msi_rates is map) &&
+        (!('payment_channel_rates' in data) || data.payment_channel_rates is map) &&
+        (!('commission_absorption_policies' in data) || data.commission_absorption_policies is map) &&
+        isOptionalString(data, 'financing_tariff_reference', 240) &&
+        isOptionalString(data, 'financing_tariff_updated_at', 64) &&
+        isOptionalNumber(data, 'other_fee', 0, 50) &&
+        isOptionalNumber(data, 'green_threshold', 0, 95) &&
+        isOptionalNumber(data, 'yellow_threshold', 0, 95) &&
+        (!('wholesale_mode' in data) || (data.wholesale_mode is string && data.wholesale_mode in ['discount', 'margin'])) &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidPricingMargin(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'margin', 'sort_order', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'name', 'margin', 'wholesale_margin', 'sort_order', 'created_at', 'updated_at']) &&
+        data.id == docId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.margin is number && data.margin >= 0 && data.margin <= 95 &&
+        isOptionalNumber(data, 'wholesale_margin', 0, 95) &&
+        data.sort_order is number && data.sort_order >= 0 && data.sort_order <= 999 &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidAssemblyQuote(data, docId) {
+      return data.keys().hasAll(['id', 'folio', 'project_name', 'customer_name', 'validity_days', 'gain_percent', 'items', 'cost_total', 'profit_total', 'total', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly([
+          'id', 'folio', 'project_name', 'customer_name', 'customer_contact',
+          'validity_days', 'gain_percent', 'items', 'notes',
+          'cost_total', 'profit_total', 'total',
+          'archived_at', 'archived_by', 'created_at', 'updated_at'
+        ]) &&
+        data.id == docId &&
+        data.folio is string && data.folio.size() >= 1 && data.folio.size() <= 64 &&
+        data.project_name is string && data.project_name.size() >= 1 && data.project_name.size() <= 200 &&
+        data.customer_name is string && data.customer_name.size() >= 1 && data.customer_name.size() <= 200 &&
+        isOptionalString(data, 'customer_contact', 300) &&
+        data.validity_days is number && data.validity_days >= 1 && data.validity_days <= 365 &&
+        data.gain_percent is number && data.gain_percent >= 0 && data.gain_percent <= 1000 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 100 && data.items[0] is map &&
+        isOptionalString(data, 'notes', 10000) &&
+        data.cost_total is number && data.cost_total >= 0 && data.cost_total <= 99999999 &&
+        data.profit_total is number && data.profit_total >= 0 && data.profit_total <= 99999999 &&
+        data.total is number && data.total >= 0 && data.total <= 99999999 &&
+        isOptionalString(data, 'archived_at', 64) &&
+        isOptionalString(data, 'archived_by', 128) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidOrder(data, docId) {
+      return data.keys().hasAll(['id', 'order_number', 'customer_name', 'items', 'subtotal', 'discount_amount', 'shipping_cost', 'shipping_cost_pending', 'fee', 'total', 'status', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly([
+          'id', 'order_number', 'user_id', 'customer_name', 'customer_email', 'customer_phone',
+          'sales_channel', 'items', 'subtotal', 'discount_amount', 'shipping_cost', 'shipping_cost_pending',
+          'fee', 'total', 'shipping_method', 'shipping_address', 'shipping_postal_code', 'shipping_references',
+          'shipping_carrier', 'tracking_number', 'payment_method', 'payment_channel', 'msi_months',
+          'payment_reference', 'payment_confirmed_at', 'cancelled_at', 'status', 'notes',
+          'created_at', 'updated_at'
+        ]) &&
+        data.id == docId &&
+        data.order_number is string && data.order_number.size() >= 1 && data.order_number.size() <= 64 &&
+        isOptionalString(data, 'user_id', 128) &&
+        data.customer_name is string && data.customer_name.size() >= 1 && data.customer_name.size() <= 200 &&
+        isOptionalString(data, 'customer_email', 200) &&
+        isOptionalString(data, 'customer_phone', 60) &&
+        isOptionalString(data, 'sales_channel', 60) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 100 && data.items[0] is map &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.discount_amount is number && data.discount_amount >= 0 &&
+        data.shipping_cost is number && data.shipping_cost >= 0 &&
+        data.shipping_cost_pending is bool &&
+        data.fee is number && data.fee >= 0 &&
+        data.total is number && data.total >= 0 &&
+        isOptionalString(data, 'shipping_method', 60) &&
+        isOptionalString(data, 'shipping_address', 600) &&
+        isOptionalString(data, 'shipping_postal_code', 20) &&
+        isOptionalString(data, 'shipping_references', 600) &&
+        isOptionalString(data, 'shipping_carrier', 120) &&
+        isOptionalString(data, 'tracking_number', 120) &&
+        isOptionalString(data, 'payment_method', 60) &&
+        isOptionalString(data, 'payment_channel', 60) &&
+        isOptionalNumber(data, 'msi_months', 0, 48) &&
+        isOptionalString(data, 'payment_reference', 200) &&
+        isOptionalString(data, 'payment_confirmed_at', 64) &&
+        isOptionalString(data, 'cancelled_at', 64) &&
+        data.status is string && data.status in ['pending', 'paid', 'shipped', 'delivered', 'cancelled'] &&
+        isOptionalString(data, 'notes', 2000) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidOrderAdminRecord(data, docId) {
+      return data.keys().hasAll(['order_id', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly([
+          'order_id', 'accounting', 'accounting_history', 'order_items',
+          'assembly_snapshots', 'assembly_snapshot_history', 'assembly_snapshot_events',
+          'events', 'inventory_movements', 'operation_keys', 'created_at', 'updated_at'
+        ]) &&
+        data.order_id == docId &&
+        (!('accounting' in data) || data.accounting == null || data.accounting is map) &&
+        (!('accounting_history' in data) || (data.accounting_history is list && data.accounting_history.size() <= 100)) &&
+        (!('order_items' in data) || (data.order_items is list && data.order_items.size() <= 100)) &&
+        (!('assembly_snapshots' in data) || (data.assembly_snapshots is list && data.assembly_snapshots.size() <= 50)) &&
+        (!('assembly_snapshot_history' in data) || (data.assembly_snapshot_history is list && data.assembly_snapshot_history.size() <= 100)) &&
+        (!('assembly_snapshot_events' in data) || (data.assembly_snapshot_events is list && data.assembly_snapshot_events.size() <= 100)) &&
+        (!('events' in data) || (data.events is list && data.events.size() <= 200)) &&
+        (!('inventory_movements' in data) || (data.inventory_movements is list && data.inventory_movements.size() <= 200)) &&
+        isOptionalStringList(data, 'operation_keys', 200, 128) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['id', 'created_at', 'updated_at']) &&
+        data.keys().hasOnly(['id', 'full_name', 'email', 'avatar_url', 'created_at', 'updated_at']) &&
+        data.id == userId &&
+        isOptionalString(data, 'full_name', 100) &&
+        isOptionalString(data, 'email', 200) &&
+        isOptionalString(data, 'avatar_url', 500) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidAdminRole(data, userId) {
+      return data.keys().hasAll(['user_id', 'role', 'created_at']) &&
+        data.keys().hasOnly(['user_id', 'email', 'role', 'created_at']) &&
+        data.user_id == userId &&
+        isOptionalString(data, 'email', 200) &&
+        data.role is string && data.role == 'admin' &&
+        data.created_at is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules (Evaluation Order: Auth -> Static Validation -> Relational)
+    // -------------------------------------------------------------------------
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isSignedIn() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'name', 'description', 'sort_order', 'parent_id', 'pricing_margin_id', 'updated_at']) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(categoryId) && isAdmin();
+    }
+
+    match /brands/{brandId} {
+      allow get: if isValidId(brandId);
+      allow list: if true;
+      allow create: if isSignedIn() &&
+        isValidId(brandId) &&
+        isValidBrand(incoming(), brandId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(brandId) &&
+        isValidBrand(incoming(), brandId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['slug', 'name', 'updated_at']) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(brandId) && isAdmin();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().is_active == true || isAdmin());
+      allow list: if existing().is_active == true || isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin() &&
+        exists(/databases/$(database)/documents/categories/$(incoming().category_id));
+      allow update: if isSignedIn() &&
+        isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'name', 'sku', 'category_id', 'brand_id',
+          'price', 'old_price', 'transfer_price', 'card_price', 'wholesale_price',
+          'stock', 'inventory_mode', 'rating', 'badge', 'description',
+          'processor', 'ram', 'storage', 'motherboard', 'pc_case',
+          'power_supply', 'graphics_card', 'operating_system', 'warranty', 'extras',
+          'image_url', 'gallery', 'video_url',
+          'weight_kg', 'length_cm', 'width_cm', 'height_cm', 'specs',
+          'is_active', 'is_featured', 'is_offer', 'free_shipping', 'updated_at'
+        ]) &&
+        isAdmin() &&
+        (
+          incoming().category_id == existing().category_id ||
+          exists(/databases/$(database)/documents/categories/$(incoming().category_id))
+        );
+      allow delete: if isSignedIn() && isValidId(productId) && isAdmin();
+    }
+
+    match /product_pricing/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(productId) &&
+        isValidProductPricing(incoming(), productId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin() &&
+        exists(/databases/$(database)/documents/products/$(productId));
+      allow update: if isSignedIn() &&
+        isValidId(productId) &&
+        isValidProductPricing(incoming(), productId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cost_price', 'cost_currency', 'cost_amount', 'exchange_rate',
+          'add_iva', 'target_margin', 'wholesale_margin', 'margin_manual', 'price_manual',
+          'supplier_url', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(productId) && isAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().is_active == true || isAdmin());
+      allow list: if existing().is_active == true || isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(bannerId) &&
+        isValidBanner(incoming(), bannerId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(bannerId) &&
+        isValidBanner(incoming(), bannerId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'image_url', 'link_url', 'cta_label', 'sort_order', 'is_active', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(bannerId) && isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (existing().is_active == true || isAdmin());
+      allow list: if existing().is_active == true || isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(serviceId) &&
+        isValidService(incoming(), serviceId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(serviceId) &&
+        isValidService(incoming(), serviceId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'name', 'description', 'price', 'sort_order', 'is_active', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(serviceId) && isAdmin();
+    }
+
+    match /site_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'main';
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(settingId) &&
+        settingId == 'main' &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(settingId) &&
+        settingId == 'main' &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'maintenance_mode', 'maintenance_title', 'maintenance_message',
+          'transfer_enabled', 'transfer_discount',
+          'wholesale_enabled', 'wholesale_discount', 'wholesale_min_qty',
+          'msi_enabled_months', 'enabled_payment_methods',
+          'layaway_enabled', 'layaway_info_text', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /pricing_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'main' && isAdmin();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(settingId) &&
+        settingId == 'main' &&
+        isValidPricingSettings(incoming()) &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(settingId) &&
+        settingId == 'main' &&
+        isValidPricingSettings(incoming()) &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'usd_exchange_rate', 'usd_exchange_rate_updated_at',
+          'rounding', 'min_margin', 'card_fee', 'payment_fee', 'payment_fixed_fee', 'payment_fee_iva',
+          'msi_enabled', 'msi_min_amount', 'msi_rates', 'payment_channel_rates',
+          'commission_absorption_policies', 'financing_tariff_reference', 'financing_tariff_updated_at',
+          'other_fee', 'green_threshold', 'yellow_threshold', 'wholesale_mode', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /pricing_margins/{marginId} {
+      allow get: if isSignedIn() && isValidId(marginId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(marginId) &&
+        isValidPricingMargin(incoming(), marginId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(marginId) &&
+        isValidPricingMargin(incoming(), marginId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'margin', 'wholesale_margin', 'sort_order', 'updated_at']) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(marginId) && isAdmin();
+    }
+
+    match /assembly_quotes/{quoteId} {
+      allow get: if isSignedIn() && isValidId(quoteId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(quoteId) &&
+        isValidAssemblyQuote(incoming(), quoteId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(quoteId) &&
+        isValidAssemblyQuote(incoming(), quoteId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().folio == existing().folio &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'project_name', 'customer_name', 'customer_contact',
+          'validity_days', 'gain_percent', 'items', 'notes',
+          'cost_total', 'profit_total', 'total',
+          'archived_at', 'archived_by', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if isSignedIn() && isValidId(quoteId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().user_id == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (existing().user_id == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().order_number == existing().order_number &&
+        incoming().updated_at == request.time &&
+        (
+          (existing().status != 'cancelled' && existing().status != 'delivered') ||
+          isAdmin()
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'user_id', 'customer_name', 'customer_email', 'customer_phone',
+          'sales_channel', 'items', 'subtotal', 'discount_amount', 'shipping_cost', 'shipping_cost_pending',
+          'fee', 'total', 'shipping_method', 'shipping_address', 'shipping_postal_code', 'shipping_references',
+          'shipping_carrier', 'tracking_number', 'payment_method', 'payment_channel', 'msi_months',
+          'payment_reference', 'payment_confirmed_at', 'cancelled_at', 'status', 'notes', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /order_admin_records/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrderAdminRecord(incoming(), orderId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        isAdmin() &&
+        (
+          exists(/databases/$(database)/documents/orders/$(orderId)) ||
+          existsAfter(/databases/$(database)/documents/orders/$(orderId))
+        );
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrderAdminRecord(incoming(), orderId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().order_id == existing().order_id &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'accounting', 'accounting_history', 'order_items',
+          'assembly_snapshots', 'assembly_snapshot_history', 'assembly_snapshot_events',
+          'events', 'inventory_movements', 'operation_keys', 'updated_at'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    match /profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        ((isVerifiedUser() && isOwner(userId)) || isAdmin());
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidProfile(incoming(), userId) &&
+        incoming().created_at == existing().created_at &&
+        incoming().id == existing().id &&
+        incoming().updated_at == request.time &&
+        (
+          isAdmin() ||
+          (isVerifiedUser() && isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'email', 'avatar_url', 'updated_at']))
+        );
+      allow delete: if false;
+    }
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidAdminRole(incoming(), userId) &&
+        incoming().created_at == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+  }
+}
