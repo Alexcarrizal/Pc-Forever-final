@@ -166,8 +166,10 @@ export const Route = createFileRoute("/producto/$slug")({
             "@context": "https://schema.org",
             "@type": "Product",
             name: product.name,
+            description: cleanDescText || desc,
+            ...(imageUrl ? { image: [imageUrl] } : {}),
             sku: product.sku,
-            brand: { "@type": "Brand", name: product.brand },
+            brand: product.brand ? { "@type": "Brand", name: product.brand } : undefined,
             offers: {
               "@type": "Offer",
               priceCurrency: "MXN",
