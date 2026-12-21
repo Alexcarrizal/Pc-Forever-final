@@ -93,7 +93,7 @@ export const Route = createFileRoute("/")({
 
 const BASE_TRUST = [
   { icon: Truck, title: "Envío nacional", desc: "Gratis desde $2,500 MXN" },
-  { icon: ShieldCheck, title: "Garantía real", desc: "30 días de cambio físico" },
+  { icon: ShieldCheck, title: "Garantía real", desc: "Según distribuidor · 15 a 30 días hábiles" },
   { icon: Headphones, title: "Soporte experto", desc: "Asesoría antes y después" },
 ];
 
