@@ -15,7 +15,7 @@ export const Route = createFileRoute("/contacto")({
       {
         name: "description",
         content:
-          "Escríbenos por WhatsApp, correo o visítanos en nuestra sucursal. Horarios, teléfono y mapa de PC Forever en Ciudad de México.",
+          "Escríbenos por WhatsApp, correo o visítanos en nuestra sucursal. Horarios, teléfono y mapa de PC Forever en Chimalhuacán, Estado de México.",
       },
       { property: "og:title", content: "Contacto y sucursal | PC Forever México" },
       {
