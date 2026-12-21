@@ -137,7 +137,7 @@ export const FAQS = [
   },
   {
     q: "¿Cómo funciona la garantía?",
-    a: "Todos los productos tienen garantia, en dado caso que la requiera, esta tiene un plazo de 15  a 30 dias habiles, al momento de la venta en su nota de remision se estipula la garantia del producto.",
+    a: "La garantía depende de las condiciones del distribuidor. Si se requiere un cambio o reparación, el proceso se resuelve en un plazo de 15 a 30 días hábiles. Las condiciones aplicables se indican en la nota de remisión.",
   },
   {
     q: "¿Tienen local establecido?",
