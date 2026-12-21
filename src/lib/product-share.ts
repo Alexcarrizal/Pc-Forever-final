@@ -12,10 +12,17 @@ export function productShareUrl(slug: string, imageUrl?: string) {
 }
 
 export function productShareImage(imageUrl?: string) {
-  if (!imageUrl) return null;
-  const url = new URL(imageUrl, STORE_ORIGIN);
-  if (url.origin === STORE_ORIGIN && url.pathname.startsWith("/api/public/img/")) {
-    url.searchParams.set("share", "1");
+  if (typeof imageUrl !== "string") return null;
+  const trimmed = imageUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed, STORE_ORIGIN);
+    if (url.protocol !== "https:") return null;
+    if (url.origin === STORE_ORIGIN && url.pathname.startsWith("/api/public/img/")) {
+      url.searchParams.set("share", "1");
+    }
+    return url.href;
+  } catch {
+    return null;
   }
-  return url.protocol === "https:" ? url.href : null;
 }

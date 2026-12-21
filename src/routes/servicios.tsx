@@ -18,27 +18,34 @@ import { Textarea } from "@/components/ui/textarea";
 import servicioImg from "@/assets/servicio-tecnico.jpg";
 import { SERVICES } from "@/lib/store-data";
 import { listPublicServices } from "@/lib/services.functions";
+import { SITE_LOGO_URL, canonicalUrl } from "@/lib/seo";
 
 export const Route = createFileRoute("/servicios")({
-  head: () => ({
-    meta: [
-      { title: "Servicio técnico de computadoras en México | PC Forever" },
-      {
-        name: "description",
-        content:
-          "Mantenimiento preventivo y correctivo, cambio de SSD y RAM, instalación de Windows, recuperación de datos y armado de PC gamer. Diagnóstico sin costo.",
-      },
-      { property: "og:title", content: "Servicio técnico de computadoras | PC Forever" },
-      {
-        property: "og:description",
-        content: "Taller propio, refacciones originales y reporte por escrito de cada intervención.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/servicios" },
-    ],
-    links: [{ rel: "canonical", href: "/servicios" }],
-  }),
+  head: () => {
+    const title = "Servicio técnico de computadoras en México | PC Forever";
+    const description =
+      "Mantenimiento preventivo y correctivo, cambio de SSD y RAM, instalación de Windows, recuperación de datos y armado de PC gamer. Diagnóstico sin costo.";
+    const pageUrl = canonicalUrl("/servicios");
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: "Servicio técnico de computadoras | PC Forever" },
+        {
+          property: "og:description",
+          content: "Taller propio, refacciones originales y reporte por escrito de cada intervención.",
+        },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: pageUrl },
+        { property: "og:image", content: SITE_LOGO_URL },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: "Servicio técnico de computadoras | PC Forever" },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: SITE_LOGO_URL },
+      ],
+      links: [{ rel: "canonical", href: pageUrl }],
+    };
+  },
   component: Servicios,
 });
 

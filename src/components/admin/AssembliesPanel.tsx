@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Copy,
   Cpu,
+  ExternalLink,
   FolderOpen,
   Info,
   Link2,
@@ -17,6 +18,8 @@ import {
   RotateCcw,
   Save,
   Search,
+  Store,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,9 +50,13 @@ import {
 } from "@/lib/assembly.functions";
 import {
   ASSEMBLY_SLOTS,
+  QUOTE_CATEGORY_PRESETS,
+  QUOTE_CATEGORY_UNCATEGORIZED,
+  collectQuoteCategories,
   filterAssemblyQuotes,
   isQuoteArchived,
   isQuoteLinkedToOrders,
+  normalizeQuoteCategory,
   quoteExpiresAt,
   quoteInputSchema,
   quoteSchema,
@@ -95,11 +102,16 @@ import {
 } from "@/lib/admin-order-ui";
 import { assemblyTotals } from "@/lib/pricing";
 import { assemblyCategoryForSlot } from "@/lib/assembly-category";
+import { PublishQuoteDialog } from "./PublishQuoteDialog";
 import { QuotePrint } from "./QuotePrint";
 import { quoteDate, quoteMoney } from "./quote-print.helpers";
 
+const QUOTE_CATEGORY_NONE = "__none__";
+const QUOTE_CATEGORY_CUSTOM = "__custom__";
+
 const emptyDraft = (): QuoteDraft => ({
   project_name: "",
+  category: "",
   customer_name: "Cliente de mostrador",
   customer_contact: "",
   validity_days: 3,
@@ -130,6 +142,8 @@ export function AssembliesPanel() {
   const [search, setSearch] = useState("");
   const [archiveFilter, setArchiveFilter] = useState<QuoteArchiveFilter>("active");
   const [linkFilter, setLinkFilter] = useState<QuoteLinkFilter>("all");
+  const [quoteCategoryFilter, setQuoteCategoryFilter] = useState<string>("all");
+  const [customCategoryMode, setCustomCategoryMode] = useState(false);
   const [slot, setSlot] = useState<string | null>(null);
   const [componentSearch, setComponentSearch] = useState("");
   const [category, setCategory] = useState("auto");
@@ -137,6 +151,7 @@ export function AssembliesPanel() {
   const [manualName, setManualName] = useState("");
   const [manualCost, setManualCost] = useState("");
   const [printQuote, setPrintQuote] = useState<AssemblyQuote | null>(null);
+  const [publishQuote, setPublishQuote] = useState<AssemblyQuote | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialogState>(createInitialDeleteDialogState);
   const [archiveDialog, setArchiveDialog] = useState<ArchiveDialogState>(createInitialArchiveDialogState);
   const [restoreDialog, setRestoreDialog] = useState<RestoreDialogState>(createInitialRestoreDialogState);
@@ -170,6 +185,7 @@ export function AssembliesPanel() {
     change({ items: draft.items.map((item) => (item.key === key ? { ...item, ...patch } : item)) });
   }
   function executeLeaveAction(action: PendingLeaveAction) {
+    setCustomCategoryMode(false);
     if (action.type === "reset") {
       setDraft(emptyDraft());
       setSaved(null);
@@ -197,6 +213,7 @@ export function AssembliesPanel() {
       setDraft(quoteSchema.parse(quote));
       setSaved(quote);
       setDirty(false);
+      setCustomCategoryMode(false);
       void queryClient.invalidateQueries({ queryKey: ["assembly-quotes"] });
       void queryClient.invalidateQueries({ queryKey: ["admin-manual-order-options"] });
       toast.success(
@@ -480,15 +497,59 @@ export function AssembliesPanel() {
 
   const selectedCategory =
     category === "auto" ? assemblyCategoryForSlot(slot, catalog.data?.categories ?? []) : category;
-  const filtered = (catalog.data?.products ?? []).filter(
-    (product) =>
-      (selectedCategory === "all" || product.category_id === selectedCategory) &&
-      `${product.name} ${product.sku ?? ""}`
-        .toLocaleLowerCase()
-        .includes(componentSearch.toLocaleLowerCase()),
+  const filtered = (catalog.data?.products ?? [])
+    .filter(
+      (product) =>
+        (selectedCategory === "all" || product.category_id === selectedCategory) &&
+        `${product.name} ${product.sku ?? ""}`
+          .toLocaleLowerCase()
+          .includes(componentSearch.toLocaleLowerCase()),
+    )
+    .sort((a, b) => {
+      const costA = a.unit_cost ?? Number.POSITIVE_INFINITY;
+      const costB = b.unit_cost ?? Number.POSITIVE_INFINITY;
+      return costA - costB || a.name.localeCompare(b.name, "es");
+    });
+  const archiveScopedQuotes = allQuotes.filter((q) => {
+    const archived = isQuoteArchived(q);
+    if (archiveFilter === "active" && archived) return false;
+    if (archiveFilter === "archived" && !archived) return false;
+    return true;
+  });
+  const savedQuoteCategories = collectQuoteCategories(allQuotes);
+  const availableQuoteCategories = (() => {
+    const byLower = new Map<string, string>();
+    for (const preset of QUOTE_CATEGORY_PRESETS) {
+      byLower.set(preset.toLocaleLowerCase("es"), preset);
+    }
+    for (const used of savedQuoteCategories) {
+      const key = used.toLocaleLowerCase("es");
+      if (!byLower.has(key)) byLower.set(key, used);
+    }
+    return Array.from(byLower.values());
+  })();
+  const visibleQuoteCategories = collectQuoteCategories(archiveScopedQuotes);
+  const uncategorizedQuotesCount = archiveScopedQuotes.filter(
+    (q) => !normalizeQuoteCategory(q.category),
+  ).length;
+  const activeQuoteCategoryFilter =
+    quoteCategoryFilter === "all" ||
+    (quoteCategoryFilter === QUOTE_CATEGORY_UNCATEGORIZED && uncategorizedQuotesCount > 0) ||
+    visibleQuoteCategories.some(
+      (cat) => cat.toLocaleLowerCase("es") === quoteCategoryFilter.toLocaleLowerCase("es"),
+    )
+      ? quoteCategoryFilter
+      : "all";
+  const matchedPresetOrSavedCategory = availableQuoteCategories.find(
+    (cat) => cat.toLocaleLowerCase("es") === normalizeQuoteCategory(draft.category).toLocaleLowerCase("es"),
   );
+  const categorySelectValue = customCategoryMode
+    ? QUOTE_CATEGORY_CUSTOM
+    : !normalizeQuoteCategory(draft.category)
+      ? QUOTE_CATEGORY_NONE
+      : matchedPresetOrSavedCategory ?? QUOTE_CATEGORY_CUSTOM;
   const historyQuotes = filterQuotesByLinkStatus(
-    filterAssemblyQuotes(allQuotes, archiveFilter, search),
+    filterAssemblyQuotes(allQuotes, archiveFilter, search, activeQuoteCategoryFilter),
     linkFilter,
   );
 
@@ -520,6 +581,24 @@ export function AssembliesPanel() {
           </Button>
           {!history ? (
             <>
+              {saved && !isEditingArchivedQuote ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={dirty}
+                  title={
+                    dirty
+                      ? "Guarda los cambios de la cotización antes de publicarla en la tienda"
+                      : saved.published_product_id
+                        ? "Actualizar esta cotización publicada en la tienda"
+                        : "Publicar esta cotización como producto a la venta en la tienda"
+                  }
+                  onClick={() => setPublishQuote(saved)}
+                >
+                  <Store className="size-4" />
+                  {saved.published_product_id ? "Actualizar en tienda" : "Publicar en tienda"}
+                </Button>
+              ) : null}
               <Button variant="secondary" size="sm" onClick={preview} disabled={!valid}>
                 <Printer className="size-4" />
                 Imprimir / PDF
@@ -568,7 +647,7 @@ export function AssembliesPanel() {
               <Input
                 className="pl-9"
                 aria-label="Buscar cotizaciones"
-                placeholder="Folio, cliente o ensamble"
+                placeholder="Folio, cliente, ensamble o categoría"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -592,6 +671,49 @@ export function AssembliesPanel() {
                 </Button>
               ))}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filtrar por categoría">
+            <span className="mr-1 text-muted-foreground">Categoría:</span>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 text-xs"
+              variant={activeQuoteCategoryFilter === "all" ? "secondary" : "ghost"}
+              onClick={() => setQuoteCategoryFilter("all")}
+            >
+              Todas ({archiveScopedQuotes.length})
+            </Button>
+            {visibleQuoteCategories.map((cat) => {
+              const count = archiveScopedQuotes.filter(
+                (q) => normalizeQuoteCategory(q.category).toLocaleLowerCase("es") === cat.toLocaleLowerCase("es"),
+              ).length;
+              const isSelected =
+                activeQuoteCategoryFilter.toLocaleLowerCase("es") === cat.toLocaleLowerCase("es");
+              return (
+                <Button
+                  key={cat}
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs"
+                  variant={isSelected ? "secondary" : "ghost"}
+                  onClick={() => setQuoteCategoryFilter(cat)}
+                >
+                  {cat} ({count})
+                </Button>
+              );
+            })}
+            {uncategorizedQuotesCount > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 text-xs"
+                variant={activeQuoteCategoryFilter === QUOTE_CATEGORY_UNCATEGORIZED ? "secondary" : "ghost"}
+                onClick={() => setQuoteCategoryFilter(QUOTE_CATEGORY_UNCATEGORIZED)}
+              >
+                Sin categoría ({uncategorizedQuotesCount})
+              </Button>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-xs" role="group" aria-label="Filtrar por vínculo con pedidos">
@@ -645,7 +767,7 @@ export function AssembliesPanel() {
           ) : historyQuotes.length === 0 ? (
             <div className="py-14 text-center text-muted-foreground">
               <FolderOpen className="mx-auto mb-3 size-8" />
-              {search || linkFilter !== "all"
+              {search || linkFilter !== "all" || activeQuoteCategoryFilter !== "all"
                 ? "No hay cotizaciones que coincidan con los filtros actuales."
                 : archiveFilter === "archived"
                   ? "No hay cotizaciones archivadas."
@@ -670,7 +792,31 @@ export function AssembliesPanel() {
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs text-primary">{quote.folio}</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs text-primary">{quote.folio}</span>
+                        {normalizeQuoteCategory(quote.category) ? (
+                          <Badge
+                            variant="outline"
+                            className="gap-1 border-primary/30 bg-primary/5 text-[11px] font-medium text-foreground"
+                          >
+                            <Tag className="size-3 text-primary" aria-hidden="true" />
+                            {normalizeQuoteCategory(quote.category)}
+                          </Badge>
+                        ) : null}
+                        {quote.published_product_slug ? (
+                          <a
+                            href={`/producto/${quote.published_product_slug}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300"
+                            title="Ver producto publicado en la tienda"
+                          >
+                            <Store className="size-3" aria-hidden="true" />
+                            En tienda
+                            <ExternalLink className="size-2.5" aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {archived ? (
                           <Badge
@@ -764,6 +910,21 @@ export function AssembliesPanel() {
                         <FolderOpen className="size-4" />
                         {archived ? "Consultar" : "Cargar"}
                       </Button>
+                      {!archived ? (
+                        <Button
+                          variant={quote.published_product_id ? "outline" : "default"}
+                          size="sm"
+                          title={
+                            quote.published_product_id
+                              ? "Actualizar publicación o volver a publicar en la tienda"
+                              : "Publicar esta cotización como producto a la venta en la tienda"
+                          }
+                          onClick={() => setPublishQuote(quote)}
+                        >
+                          <Store className="size-4" />
+                          {quote.published_product_id ? "Actualizar en tienda" : "Publicar en tienda"}
+                        </Button>
+                      ) : null}
                       <Button
                         variant="outline"
                         size="sm"
@@ -912,7 +1073,7 @@ export function AssembliesPanel() {
             ) : null}
 
             <section className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2 sm:col-span-2">
+              <div className="space-y-2">
                 <Label htmlFor="assembly-project">Nombre del ensamble</Label>
                 <Input
                   id="assembly-project"
@@ -922,6 +1083,50 @@ export function AssembliesPanel() {
                   value={draft.project_name}
                   onChange={(e) => change({ project_name: e.target.value })}
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="assembly-category">Categoría de cotización</Label>
+                <Select
+                  disabled={isEditingArchivedQuote}
+                  value={categorySelectValue}
+                  onValueChange={(value) => {
+                    if (value === QUOTE_CATEGORY_NONE) {
+                      setCustomCategoryMode(false);
+                      change({ category: "" });
+                    } else if (value === QUOTE_CATEGORY_CUSTOM) {
+                      setCustomCategoryMode(true);
+                      if (matchedPresetOrSavedCategory) {
+                        change({ category: "" });
+                      }
+                    } else {
+                      setCustomCategoryMode(false);
+                      change({ category: value });
+                    }
+                  }}
+                >
+                  <SelectTrigger id="assembly-category" aria-label="Categoría de cotización">
+                    <SelectValue placeholder="Sin categoría" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={QUOTE_CATEGORY_NONE}>Sin categoría</SelectItem>
+                    {availableQuoteCategories.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {cat}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={QUOTE_CATEGORY_CUSTOM}>+ Nueva categoría…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {categorySelectValue === QUOTE_CATEGORY_CUSTOM ? (
+                  <Input
+                    aria-label="Nombre de nueva categoría"
+                    maxLength={80}
+                    placeholder="Ej. Arquitectura, Escolar, AMD Ryzen…"
+                    disabled={isEditingArchivedQuote}
+                    value={draft.category ?? ""}
+                    onChange={(e) => change({ category: e.target.value })}
+                  />
+                ) : null}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="assembly-client">Cliente</Label>
@@ -1530,6 +1735,21 @@ export function AssembliesPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <PublishQuoteDialog
+        quote={publishQuote}
+        catalogProducts={catalog.data?.products ?? []}
+        onClose={() => setPublishQuote(null)}
+        onPublished={({ quoteId, productId, slug }) => {
+          if (saved && saved.id === quoteId) {
+            setSaved({
+              ...saved,
+              published_product_id: productId,
+              published_product_slug: slug,
+            });
+          }
+        }}
+      />
 
       <QuotePrint quote={printQuote} onClose={() => setPrintQuote(null)} />
     </div>

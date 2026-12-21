@@ -31,45 +31,47 @@ import { getHomeCatalog } from "@/lib/catalog.functions";
 import { POSTS } from "@/lib/blog-data";
 import { BRANDS, FAQS, REVIEWS, SERVICES } from "@/lib/store-data";
 import { listPublicServices } from "@/lib/services.functions";
+import {
+  AUTHORIZED_WARRANTY_POLICY,
+  SITE_LOGO_URL,
+  buildLocalBusinessJsonLd,
+  canonicalUrl,
+  safeJsonLd,
+} from "@/lib/seo";
 
 export const Route = createFileRoute("/")({
-  ssr: false,
-  head: () => ({
-    meta: [
-      { title: "PC Forever · Computadoras, laptops y servicio técnico en México" },
-      {
-        name: "description",
-        content:
-          "Tienda de tecnología en México: computadoras, laptops, componentes, gaming y servicio técnico especializado. Envíos a todo el país.",
-      },
-      {
-        property: "og:title",
-        content: "PC Forever · Computadoras, laptops y servicio técnico en México",
-      },
-      {
-        property: "og:description",
-        content:
-          "Equipos, componentes y soporte técnico certificado. Precios en MXN y envío a toda la República.",
-      },
-      { property: "og:type", content: "website" },
-      { property: "og:url", content: "/" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-    links: [{ rel: "canonical", href: "/" }],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "Store",
-          name: "PC Forever",
-          description: "Venta de computadoras, componentes y servicio técnico en México.",
-          areaServed: "MX",
-          priceRange: "$$",
-        }),
-      },
-    ],
-  }),
+  head: () => {
+    const title = "PC Forever · Computadoras, laptops y servicio técnico en México";
+    const description =
+      "Tienda de tecnología en México: computadoras, laptops, componentes, gaming y servicio técnico especializado. Envíos a todo el país.";
+    const pageUrl = canonicalUrl("/");
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        {
+          property: "og:description",
+          content:
+            "Equipos, componentes y soporte técnico certificado. Precios en MXN y envío a toda la República.",
+        },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: pageUrl },
+        { property: "og:image", content: SITE_LOGO_URL },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: SITE_LOGO_URL },
+      ],
+      links: [{ rel: "canonical", href: pageUrl }],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: safeJsonLd(buildLocalBusinessJsonLd()),
+        },
+      ],
+    };
+  },
   loader: async () => {
     try {
       return { catalog: await getHomeCatalog(), unavailable: false };
@@ -93,7 +95,7 @@ export const Route = createFileRoute("/")({
 
 const BASE_TRUST = [
   { icon: Truck, title: "Envío nacional", desc: "Gratis desde $2,500 MXN" },
-  { icon: ShieldCheck, title: "Garantía real", desc: "30 días de cambio físico" },
+  { icon: ShieldCheck, title: "Garantía real", desc: AUTHORIZED_WARRANTY_POLICY },
   { icon: Headphones, title: "Soporte experto", desc: "Asesoría antes y después" },
 ];
 
@@ -150,8 +152,16 @@ function Home() {
 
         <div className="relative mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:py-36">
           <div className="animate-rise max-w-2xl">
-            <p className="hero-ink text-sm font-semibold tracking-wide">
-              Nueva generación de equipos disponible
+            <p className="hero-ink inline-flex items-center gap-2 text-sm font-semibold tracking-wide text-amber-200">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                className="size-3.5 shrink-0 text-amber-300"
+                fill="currentColor"
+              >
+                <path d="M8 0.8l1.7 4.7 4.7 1.7-4.7 1.7L8 13.6 6.3 8.9 1.6 7.2l4.7-1.7L8 0.8z" />
+              </svg>
+              Temporada Navideña · Nueva generación de equipos disponible
             </p>
             <h1 className="hero-ink mt-4 text-balance text-4xl font-bold leading-[1.06] sm:text-5xl lg:text-6xl">
               Tecnología <span className="hero-accent-text">a tu alcance</span>
@@ -285,7 +295,11 @@ function Home() {
 
       {/* Ofertas */}
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-        <SectionHead eyebrow="Precio especial" title="Ofertas de la semana" />
+        <SectionHead
+          eyebrow="Especial de Navidad"
+          title="Ofertas de la semana"
+          action={{ to: "/catalogo", label: "Ver promociones" }}
+        />
         {ofertas.length > 0 ? (
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {ofertas.map((p) => (

@@ -8,6 +8,12 @@ import {
 } from "@/lib/catalog-filters";
 import { db, handleFirestoreError, OperationType, tsToIso } from "@/lib/firebase";
 import {
+  fetchActiveProductBySlugServer,
+  fetchActiveProductsServer,
+  fetchPublicBrandsServer,
+  fetchPublicCategoriesServer,
+} from "@/lib/firestore-public-rest";
+import {
   type FinancingMsiMonths,
   type PublicFinancingOptions,
 } from "@/lib/financing-public";
@@ -106,6 +112,9 @@ function buildCategoryTree(rows: CategoryDoc[]): CatalogCategory[] {
 }
 
 async function fetchPublicCategories(): Promise<CategoryDoc[]> {
+  if (typeof window === "undefined") {
+    return fetchPublicCategoriesServer();
+  }
   const path = "categories";
   try {
     const snap = await getDocs(query(collection(db, path), limit(300)));
@@ -125,6 +134,9 @@ async function fetchPublicCategories(): Promise<CategoryDoc[]> {
 }
 
 async function fetchPublicBrands(): Promise<BrandDoc[]> {
+  if (typeof window === "undefined") {
+    return fetchPublicBrandsServer();
+  }
   const path = "brands";
   try {
     const snap = await getDocs(query(collection(db, path), limit(300)));
@@ -144,6 +156,9 @@ async function fetchPublicBrands(): Promise<BrandDoc[]> {
 }
 
 async function fetchActiveProducts(maxDocs = 500): Promise<RawProductDoc[]> {
+  if (typeof window === "undefined") {
+    return fetchActiveProductsServer(maxDocs);
+  }
   const path = "products";
   try {
     const snap = await getDocs(
@@ -211,9 +226,6 @@ export async function getCatalogFilters(): Promise<{
   brands: string[];
   maxPrice: number;
 }> {
-  if (typeof window === "undefined") {
-    return { categories: [], brands: [], maxPrice: 40000 };
-  }
   const [categories, brands, products] = await Promise.all([
     fetchPublicCategories(),
     fetchPublicBrands(),
@@ -266,10 +278,6 @@ export async function listProducts(
     financingVerified: true,
     truncatedAtCeiling: false,
   };
-
-  if (typeof window === "undefined") {
-    return emptyResult;
-  }
 
   const availabilityFilter: CatalogAvailabilityFilter =
     data.availability ?? (data.onlyStock ? "in_stock" : "all");
@@ -374,9 +382,6 @@ export async function getHomeCatalog(): Promise<{
   destacados: CatalogProduct[];
   ofertas: CatalogProduct[];
 }> {
-  if (typeof window === "undefined") {
-    return { categories: [], destacados: [], ofertas: [] };
-  }
   const [categories, brands, rawProducts] = await Promise.all([
     fetchPublicCategories(),
     fetchPublicBrands(),
@@ -386,15 +391,19 @@ export async function getHomeCatalog(): Promise<{
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
   const brandMap = new Map(brands.map((b) => [b.id, b]));
 
-  const sortedNewest = [...rawProducts]
+  const sortedByPrice = [...rawProducts]
     .filter((r) => Number(r["price"] ?? 0) >= 0)
-    .sort((a, b) => b.created_at_iso.localeCompare(a.created_at_iso) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        Number(a["price"] ?? 0) - Number(b["price"] ?? 0) ||
+        String(a["name"] ?? "").localeCompare(String(b["name"] ?? ""), "es"),
+    );
 
-  const destacados = sortedNewest
+  const destacados = sortedByPrice
     .filter((r) => r["is_featured"] === true)
     .slice(0, 12)
     .map((r) => hydrateProduct(r, categoryMap, brandMap));
-  const ofertas = sortedNewest
+  const ofertas = sortedByPrice
     .filter((r) => r["is_offer"] === true)
     .slice(0, 8)
     .map((r) => hydrateProduct(r, categoryMap, brandMap));
@@ -408,7 +417,30 @@ export async function getHomeCatalog(): Promise<{
 
 export async function getProductDetail({ data }: { data: { slug: string } }) {
   const parsed = z.object({ slug: z.string() }).parse(data);
-  if (typeof window === "undefined") return null;
+
+  if (typeof window === "undefined") {
+    const [categories, brands, exactMatch, sampleProducts] = await Promise.all([
+      fetchPublicCategoriesServer(),
+      fetchPublicBrandsServer(),
+      fetchActiveProductBySlugServer(parsed.slug),
+      fetchActiveProductsServer(24),
+    ]);
+    if (!exactMatch || Number(exactMatch["price"] ?? 0) < 0) return null;
+
+    const categoryMap = new Map(categories.map((c) => [c.id, c]));
+    const brandMap = new Map(brands.map((b) => [b.id, b]));
+    const product = hydrateProduct(exactMatch, categoryMap, brandMap);
+    const rest = sampleProducts
+      .filter((r) => r.id !== exactMatch.id && Number(r["price"] ?? 0) >= 0)
+      .map((r) => hydrateProduct(r, categoryMap, brandMap));
+
+    const relacionados = [
+      ...rest.filter((p) => p.category === product.category),
+      ...rest.filter((p) => p.category !== product.category),
+    ].slice(0, 3);
+
+    return { product, relacionados };
+  }
 
   const [categories, brands, rawProducts] = await Promise.all([
     fetchPublicCategories(),

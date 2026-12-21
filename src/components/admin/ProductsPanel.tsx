@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { AlertTriangle, Copy, ExternalLink, Loader2, Package, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, ExternalLink, Loader2, Package, Pencil, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +83,7 @@ import type { ProductCostRecord } from "@/lib/pricing-admin.shared";
 import { PricingSection } from "@/components/admin/PricingSection";
 import { marginForCategory, usePricingAdmin } from "@/components/admin/pricing-section.helpers";
 import { saveProductPricing } from "@/lib/pricing.functions";
+import { IMAGE_FILE_INPUT_ACCEPT, uploadAdminImageFile } from "@/lib/image-upload";
 
 const AVAILABILITY_BADGE_CLASS: Record<ProductAvailabilityTone, string> = {
   success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
@@ -360,6 +361,68 @@ export function ProductsPanel() {
   const [initialCategoryId, setInitialCategoryId] = useState<string | null>(null);
   const [initialPricingSnapshot, setInitialPricingSnapshot] = useState<ProductCostRecord | null>(null);
   const [clearCostConfirmed, setClearCostConfirmed] = useState(false);
+  const [uploadingMainImage, setUploadingMainImage] = useState(false);
+  const [uploadingGalleryImages, setUploadingGalleryImages] = useState(false);
+  const mainImageInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function handleMainImageFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploadingMainImage(true);
+    try {
+      const uploaded = await uploadAdminImageFile(file);
+      setForm((current) => ({ ...current, image_url: uploaded.url }));
+      toast.success("Imagen principal subida");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo subir la imagen");
+    } finally {
+      setUploadingMainImage(false);
+    }
+  }
+
+  async function handleGalleryFilesChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    const existing = normalizeProductGallery(form.gallery);
+    const remainingSlots = Math.max(0, 12 - existing.length);
+    if (remainingSlots === 0) {
+      toast.error("Ya alcanzaste el máximo de 12 fotos adicionales.");
+      return;
+    }
+
+    const queue = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      toast.warning(`Solo se subirán ${remainingSlots} fotos para respetar el límite de 12.`);
+    }
+
+    setUploadingGalleryImages(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of queue) {
+        const uploaded = await uploadAdminImageFile(file);
+        uploadedUrls.push(uploaded.url);
+      }
+      if (uploadedUrls.length > 0) {
+        setForm((current) => ({
+          ...current,
+          gallery: normalizeProductGallery([...normalizeProductGallery(current.gallery), ...uploadedUrls]).join("\n"),
+        }));
+        toast.success(
+          uploadedUrls.length === 1
+            ? "Foto adicional subida"
+            : `${uploadedUrls.length} fotos adicionales subidas`,
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudieron subir las imágenes");
+    } finally {
+      setUploadingGalleryImages(false);
+    }
+  }
 
   const productsQuery = useQuery({ queryKey: ["admin-products"], queryFn: () => fetchProducts() });
   const categoriesQuery = useQuery({
@@ -467,11 +530,16 @@ export function ProductsPanel() {
             })
             .join(" · ");
         } else if (parsed && typeof parsed === "object" && "error" in parsed) {
-          const rawErr = String((parsed as { error?: unknown }).error ?? "");
+          const info = parsed as { error?: unknown; operationType?: unknown; path?: unknown };
+          const rawErr = String(info.error ?? "");
+          const op = typeof info.operationType === "string" ? info.operationType : "";
+          const targetCol =
+            typeof info.path === "string" && info.path ? info.path.split("/")[0] : "";
+          const ctx = op && targetCol ? ` (${op} en ${targetCol})` : "";
           if (/quota exceeded/i.test(rawErr)) {
             msg = "Se excedió la cuota diaria de escritura en la base de datos. Intenta de nuevo mañana.";
           } else if (/permission|insufficient/i.test(rawErr)) {
-            msg = "Permisos insuficientes o datos rechazados por las reglas de seguridad. Verifica que tu sesión de administrador esté activa y los campos sean válidos.";
+            msg = `Datos rechazados por las reglas de seguridad${ctx}. Recarga la página y verifica los campos.`;
           } else if (rawErr) {
             msg = rawErr;
           }
@@ -1070,33 +1138,91 @@ export function ProductsPanel() {
               />
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="p-img">Imagen principal (URL)</Label>
-              <div className="flex flex-wrap items-center gap-3">
+              <Label htmlFor="p-img">Imagen principal</Label>
+              <input
+                ref={mainImageInputRef}
+                type="file"
+                accept={IMAGE_FILE_INPUT_ACCEPT}
+                className="sr-only"
+                aria-label="Seleccionar imagen principal desde la computadora"
+                onChange={(e) => void handleMainImageFileChange(e)}
+              />
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Input
                   id="p-img"
                   name="product_primary_image_ref"
                   inputMode="url"
                   spellCheck={false}
-                  placeholder="https://…/foto.jpg"
-                  className="flex-1"
+                  placeholder="https://…/foto.jpg o sube un archivo"
+                  className="min-w-[200px] flex-1"
                   {...NO_CREDENTIAL_AUTOFILL_PROPS}
                   value={form.image_url}
                   onChange={(e) => setForm({ ...form, image_url: e.target.value })}
                 />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={uploadingMainImage}
+                  onClick={() => mainImageInputRef.current?.click()}
+                >
+                  {uploadingMainImage ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Upload className="size-4" />
+                  )}
+                  {uploadingMainImage ? "Subiendo…" : "Subir archivo"}
+                </Button>
                 {previewImageUrl ? (
-                  <img
-                    src={previewImageUrl}
-                    alt="Vista previa"
-                    className="product-image-clean size-12 rounded-md border border-border bg-product-image-bg object-contain"
-                  />
+                  <div className="group relative">
+                    <img
+                      src={previewImageUrl}
+                      alt="Vista previa"
+                      className="product-image-clean size-12 rounded-md border border-border bg-product-image-bg object-contain"
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="destructive"
+                      className="absolute -right-2 -top-2 size-5 opacity-90"
+                      aria-label="Quitar imagen principal"
+                      onClick={() => setForm((current) => ({ ...current, image_url: "" }))}
+                    >
+                      <Trash2 className="size-3" />
+                    </Button>
+                  </div>
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">
-                Pega el enlace directo (https://…) de la imagen principal del producto.
+                Sube una imagen desde tu computadora (JPG, PNG, WebP o GIF) o pega un enlace directo (https://…).
               </p>
             </div>
             <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="p-gallery">Fotos adicionales (una URL por línea)</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="p-gallery">Fotos adicionales (URL o archivo)</Label>
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept={IMAGE_FILE_INPUT_ACCEPT}
+                  multiple
+                  className="sr-only"
+                  aria-label="Seleccionar fotos adicionales desde la computadora"
+                  onChange={(e) => void handleGalleryFilesChange(e)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={uploadingGalleryImages || galleryImages.length >= 12}
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  {uploadingGalleryImages ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="size-3.5" />
+                  )}
+                  {uploadingGalleryImages ? "Subiendo…" : "Subir fotos"}
+                </Button>
+              </div>
               <Textarea
                 id="p-gallery"
                 name="product_gallery_refs"
@@ -1138,7 +1264,7 @@ export function ProductsPanel() {
                 </div>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                Pega una URL de imagen (https://…) por línea (máximo 12 fotos adicionales).
+                Sube archivos desde tu computadora o pega una URL de imagen (https://…) por línea (máximo 12 fotos adicionales).
               </p>
             </div>
 

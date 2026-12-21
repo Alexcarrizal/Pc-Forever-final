@@ -352,7 +352,7 @@ export async function getManualOrderFormOptions(): Promise<ManualOrderFormOption
           is_active: Boolean(p["is_active"]),
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name, "es"));
+      .sort((a, b) => a.price - b.price || a.name.localeCompare(b.name, "es"));
 
     const services: ManualOrderServiceOption[] = servicesSnap.docs
       .map((d) => {

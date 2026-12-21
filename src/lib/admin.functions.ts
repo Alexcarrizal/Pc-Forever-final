@@ -126,6 +126,14 @@ export async function updateAdminProduct({ data }: { data: unknown }): Promise<{
   }
 }
 
+function isSameFirestoreValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, idx) => Object.is(item, b[idx]));
+  }
+  return false;
+}
+
 export async function saveAdminProduct({
   data,
 }: {
@@ -135,41 +143,61 @@ export async function saveAdminProduct({
   const parsed = validate(productSchema)(data);
   const { id: existingId, ...values } = parsed;
 
-  // Verify unique slug across products
-  const dupQuery = query(
-    collection(db, "products"),
-    where("slug", "==", values.slug),
-    limit(2),
-  );
-  const dupSnap = await getDocs(dupQuery);
-  const conflict = dupSnap.docs.find((d) => d.id !== existingId);
-  if (conflict) {
-    throw new Error(
-      "Ya existe un producto con ese slug (dirección web). Cámbialo o edita el producto existente.",
-    );
-  }
-
-  const categorySnap = await getDoc(doc(db, "categories", values.category_id));
-  if (!categorySnap.exists()) {
-    throw new Error(
-      "La categoría seleccionada ya no existe. Recarga la página y vuelve a seleccionarla.",
-    );
-  }
-
   const id = existingId ?? crypto.randomUUID();
   const path = `products/${id}`;
   const ref = doc(db, "products", id);
 
-  try {
-    if (existingId) {
+  let currentData: Record<string, unknown> | null = null;
+  if (existingId) {
+    try {
       const currentSnap = await getDoc(ref);
       if (!currentSnap.exists()) {
         throw new Error("Producto no encontrado.");
       }
-      await updateDoc(ref, {
-        ...values,
+      currentData = currentSnap.data();
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("Producto no encontrado")) throw error;
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  }
+
+  // Verify unique slug across products only on creation or when slug changed
+  if (!currentData || currentData["slug"] !== values.slug) {
+    const dupQuery = query(
+      collection(db, "products"),
+      where("slug", "==", values.slug),
+      limit(2),
+    );
+    const dupSnap = await getDocs(dupQuery);
+    const conflict = dupSnap.docs.find((d) => d.id !== existingId);
+    if (conflict) {
+      throw new Error(
+        "Ya existe un producto con ese slug (dirección web). Cámbialo o edita el producto existente.",
+      );
+    }
+  }
+
+  // Verify selected category exists on creation or when category changed
+  if (!currentData || currentData["category_id"] !== values.category_id) {
+    const categorySnap = await getDoc(doc(db, "categories", values.category_id));
+    if (!categorySnap.exists()) {
+      throw new Error(
+        "La categoría seleccionada ya no existe. Recarga la página y vuelve a seleccionarla.",
+      );
+    }
+  }
+
+  try {
+    if (existingId && currentData) {
+      const patch: Record<string, unknown> = {
         updated_at: serverTimestamp(),
-      });
+      };
+      for (const [key, val] of Object.entries(values)) {
+        if (!isSameFirestoreValue(currentData[key], val)) {
+          patch[key] = val;
+        }
+      }
+      await updateDoc(ref, patch);
       return { ok: true, id };
     }
 

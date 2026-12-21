@@ -1,4 +1,4 @@
-import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -70,6 +70,7 @@ import {
   type CatalogAvailabilityFilter,
 } from "@/lib/product-availability";
 import { formatMXN } from "@/lib/store-data";
+import { SITE_LOGO_URL, canonicalUrl } from "@/lib/seo";
 
 const filtersQuery = queryOptions({
   queryKey: ["catalog-filters"],
@@ -85,36 +86,90 @@ const productsQuery = (input: ListProductsInput) =>
   });
 
 export const Route = createFileRoute("/catalogo")({
-  ssr: false,
   validateSearch: (search: Record<string, unknown>): CatalogUrlSearch =>
     validateCatalogSearch(search),
+  loaderDeps: ({ search }) => ({ search }),
 
-  head: () => ({
-    meta: [
-      { title: "Catálogo de computadoras y componentes | PC Forever" },
-      {
-        name: "description",
-        content:
-          "Filtra por marca, precio y disponibilidad. Laptops, PC gamer, monitores, componentes y accesorios con envío a todo México.",
-      },
-      { property: "og:title", content: "Catálogo de computadoras y componentes | PC Forever" },
-      {
-        property: "og:description",
-        content:
-          "Búsqueda instantánea y filtros inteligentes por categoría, marca, precio y disponibilidad sobre todo nuestro catálogo.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/catalogo" },
-    ],
-    links: [{ rel: "canonical", href: "/catalogo" }],
-  }),
-  loader: async ({ context }) => {
+  head: () => {
+    const title = "Catálogo de computadoras y componentes | PC Forever";
+    const description =
+      "Filtra por marca, precio y disponibilidad. Laptops, PC gamer, monitores, componentes y accesorios con envío a todo México.";
+    const pageUrl = canonicalUrl("/catalogo");
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        {
+          property: "og:description",
+          content:
+            "Búsqueda instantánea y filtros inteligentes por categoría, marca, precio y disponibilidad sobre todo nuestro catálogo.",
+        },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: pageUrl },
+        { property: "og:image", content: SITE_LOGO_URL },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: SITE_LOGO_URL },
+      ],
+      links: [{ rel: "canonical", href: pageUrl }],
+    };
+  },
+  loader: async ({ context, deps }) => {
     const [filters, financing] = await Promise.all([
       context.queryClient.ensureQueryData(filtersQuery),
       getPublicFinancingOptions().catch(() => UNAVAILABLE_PUBLIC_FINANCING),
     ]);
-    return { filters, financing };
+    const search = deps.search;
+    const brand =
+      search.marca && filters.brands.includes(search.marca) ? search.marca : "todas";
+    const maxPrice =
+      search.precioMax != null && search.precioMax < filters.maxPrice
+        ? Math.max(1000, search.precioMax)
+        : filters.maxPrice;
+    const onlyOffers = Boolean(search.ofertas);
+    const availability: CatalogAvailabilityFilter = search.disponibilidad ?? "all";
+    const sort: CatalogSortKey = search.orden ?? DEFAULT_CATALOG_SORT;
+    const page = search.pagina ?? 1;
+    const selectedMsiMonths = sanitizeSelectedMsiMonths(parseMsiSearchParam(search.msi), financing);
+    const hasAnyNonCategoryFilter = Boolean(
+      search.q ||
+        brand !== "todas" ||
+        search.precioMax != null ||
+        onlyOffers ||
+        availability !== "all" ||
+        selectedMsiMonths.length > 0,
+    );
+    const hasDefaultCategory = filters.categories.some((c) => c.slug === "computadoras");
+    const validCategorySlug =
+      search.categoria === "todas" ||
+      (search.categoria && filters.categories.some((c) => c.slug === search.categoria))
+        ? search.categoria
+        : undefined;
+    const category =
+      validCategorySlug ??
+      (hasAnyNonCategoryFilter || !hasDefaultCategory ? "todas" : "computadoras");
+
+    const initialInput: ListProductsInput = {
+      q: search.q ?? "",
+      category,
+      brands: brand === "todas" ? [] : [brand],
+      maxPrice,
+      availability,
+      onlyOffers,
+      msiMonths: selectedMsiMonths,
+      sort,
+      page,
+      pageSize: DEFAULT_CATALOG_PAGE_SIZE,
+    };
+    const initialCatalogPage = await listProducts({ data: initialInput }).catch(() => null);
+    return {
+      filters,
+      financing,
+      initialCatalogPage,
+      initialCatalogKey: JSON.stringify(initialInput),
+    };
   },
   pendingComponent: () => (
     <p
@@ -319,8 +374,16 @@ type ActiveFilterTag = {
 };
 
 function Catalogo() {
-  const { financing: loaderFinancing } = Route.useLoaderData();
-  const { data: filters } = useSuspenseQuery(filtersQuery);
+  const {
+    filters: loaderFilters,
+    financing: loaderFinancing,
+    initialCatalogPage,
+    initialCatalogKey,
+  } = Route.useLoaderData();
+  const { data: filters = loaderFilters } = useQuery({
+    ...filtersQuery,
+    initialData: loaderFilters,
+  });
   const {
     financing,
     isFinancingError,
@@ -554,12 +617,18 @@ function Catalogo() {
     pageSize: DEFAULT_CATALOG_PAGE_SIZE,
   };
 
+  const matchesInitialCatalogKey =
+    initialCatalogPage !== null && JSON.stringify(queryInputPayload) === initialCatalogKey;
+
   const {
     data: catalogPage,
     isFetching,
     isError,
     refetch,
-  } = useQuery(productsQuery(queryInputPayload));
+  } = useQuery({
+    ...productsQuery(queryInputPayload),
+    ...(matchesInitialCatalogKey ? { initialData: initialCatalogPage } : {}),
+  });
 
   const results = catalogPage?.items ?? [];
   const totalCount = catalogPage?.totalCount ?? 0;

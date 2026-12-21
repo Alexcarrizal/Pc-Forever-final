@@ -10,6 +10,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { CartSheet } from "@/components/site/CartSheet";
 import { ThemeToggle } from "@/components/site/ThemeToggle";
+import {
+  HolidayHeaderLights,
+  HolidayHollyMark,
+  HolidaySnowToggle,
+} from "@/components/site/HolidayTheme";
 
 
 
@@ -44,6 +49,7 @@ export function SiteHeader() {
           <span className="font-display text-lg font-bold tracking-tight">
             PC<span className="text-gradient-brand">Forever</span>
           </span>
+          <HolidayHollyMark />
         </Link>
 
         <nav className="ml-4 hidden items-center gap-6 lg:flex">
@@ -78,6 +84,7 @@ export function SiteHeader() {
               aria-label="Buscar en el catálogo"
             />
           </form>
+          <HolidaySnowToggle />
           <ThemeToggle />
           {isAdmin ? (
             <Button
@@ -147,6 +154,7 @@ export function SiteHeader() {
           </Sheet>
         </div>
       </div>
+      <HolidayHeaderLights />
     </header>
   );
 }

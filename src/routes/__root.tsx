@@ -17,6 +17,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { CartProvider } from "@/hooks/useCart";
 import { MaintenanceGate } from "@/components/site/MaintenanceGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { HolidaySnowfall, HolidayTopBanner } from "@/components/site/HolidayTheme";
 
 
 function NotFoundComponent() {
@@ -131,7 +132,9 @@ function RootComponent() {
       <QueryClientProvider client={queryClient}>
         <CartProvider>
           <MaintenanceGate>
+            <HolidaySnowfall />
             <div className="flex min-h-screen flex-col">
+              <HolidayTopBanner />
               <SiteHeader />
               <main className="flex-1">
                 {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}

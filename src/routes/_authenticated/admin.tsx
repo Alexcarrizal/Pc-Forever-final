@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Database, Loader2, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Database, Loader2, Plus, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,8 @@ import {
 } from "@/lib/admin.functions";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { IMAGE_FILE_INPUT_ACCEPT, uploadAdminImageFile } from "@/lib/image-upload";
+import { normalizeOptionalImageRef } from "@/lib/product-normalization";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   ssr: false,
@@ -216,6 +218,26 @@ function BannersPanel() {
   const saveBanner = saveAdminBanner;
   const removeBanner = deleteAdminBanner;
   const [form, setForm] = useState<typeof EMPTY_BANNER & { id?: string }>(EMPTY_BANNER);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const bannerImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function handleBannerImageFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const uploaded = await uploadAdminImageFile(file);
+      setForm((current) => ({ ...current, image_url: uploaded.url }));
+      toast.success("Imagen del banner subida");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo subir la imagen");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
+  const previewBannerImage = normalizeOptionalImageRef(form.image_url, { strict: true });
 
   const bannersQuery = useQuery({ queryKey: ["admin-banners"], queryFn: () => fetchBanners() });
 
@@ -328,12 +350,45 @@ function BannersPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="b-img">Imagen (URL)</Label>
-            <Input
-              id="b-img"
-              value={form.image_url}
-              onChange={(e) => setForm({ ...form, image_url: e.target.value })}
+            <Label htmlFor="b-img">Imagen</Label>
+            <input
+              ref={bannerImageInputRef}
+              type="file"
+              accept={IMAGE_FILE_INPUT_ACCEPT}
+              className="sr-only"
+              aria-label="Seleccionar imagen del banner desde la computadora"
+              onChange={(e) => void handleBannerImageFileChange(e)}
             />
+            <div className="flex items-center gap-2">
+              <Input
+                id="b-img"
+                placeholder="https://… o sube un archivo"
+                className="flex-1"
+                value={form.image_url}
+                onChange={(e) => setForm({ ...form, image_url: e.target.value })}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={uploadingImage}
+                onClick={() => bannerImageInputRef.current?.click()}
+              >
+                {uploadingImage ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Upload className="size-4" />
+                )}
+                Subir
+              </Button>
+            </div>
+            {previewBannerImage ? (
+              <img
+                src={previewBannerImage}
+                alt="Vista previa del banner"
+                className="h-20 w-full rounded-md border border-border object-cover"
+              />
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label htmlFor="b-link">Enlace</Label>

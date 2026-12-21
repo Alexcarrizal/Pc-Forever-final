@@ -206,6 +206,7 @@
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "folio": { "type": "string", "minLength": 1, "maxLength": 64 },
         "project_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
         "customer_name": { "type": "string", "minLength": 1, "maxLength": 200 },
         "customer_contact": { "type": "string", "maxLength": 300 },
         "validity_days": { "type": "number" },
@@ -217,6 +218,8 @@
         "total": { "type": "number" },
         "archived_at": { "type": "string", "maxLength": 64 },
         "archived_by": { "type": "string", "maxLength": 128 },
+        "published_product_id": { "type": "string", "maxLength": 128 },
+        "published_product_slug": { "type": "string", "maxLength": 120 },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" }
       },
@@ -305,6 +308,20 @@
         "created_at": { "type": "string", "format": "date-time" }
       },
       "required": ["user_id", "role", "created_at"]
+    },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Optimized product or banner image uploaded by an admin and served via /api/public/img/$name.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "content_type": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"] },
+        "data_base64": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "size_bytes": { "type": "number" },
+        "original_name": { "type": "string", "maxLength": 200 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "content_type", "data_base64", "size_bytes", "created_at"]
     }
   },
   "firestore": {
@@ -363,6 +380,10 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Trusted RBAC admin membership documents."
+    },
+    "/product_images/{imageId}": {
+      "schema": { "$ref": "#/entities/ProductImage" },
+      "description": "Admin-uploaded product and banner images publicly retrievable by exact ID."
     }
   }
 }

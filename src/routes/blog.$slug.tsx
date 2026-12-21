@@ -5,6 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { BlogPost as BlogPostType } from "@/lib/blog-data";
 import { POSTS, formatPostDate, getPost } from "@/lib/blog-data";
+import {
+  SITE_LOGO_URL,
+  buildBlogPostingJsonLd,
+  canonicalUrl,
+  safeJsonLd,
+} from "@/lib/seo";
 
 export const Route = createFileRoute("/blog/$slug")({
   loader: ({ params }) => {
@@ -14,18 +20,39 @@ export const Route = createFileRoute("/blog/$slug")({
   },
   head: ({ loaderData }) => {
     const post = loaderData;
-    if (!post) return {};
+    if (!post) {
+      return {
+        meta: [
+          { title: "Artículo no encontrado | Blog PC Forever" },
+          { name: "robots", content: "noindex" },
+        ],
+      };
+    }
+    const pageUrl = canonicalUrl(`/blog/${encodeURIComponent(post.slug)}`);
+    const title = `${post.title} | Blog PC Forever`;
     return {
       meta: [
-        { title: `${post.title} | Blog PC Forever` },
+        { title },
         { name: "description", content: post.excerpt },
         { property: "og:title", content: post.title },
         { property: "og:description", content: post.excerpt },
         { property: "og:type", content: "article" },
-        { property: "og:url", content: `/blog/${post.slug}` },
+        { property: "og:url", content: pageUrl },
+        { property: "og:image", content: SITE_LOGO_URL },
+        { property: "article:published_time", content: post.date },
+        { property: "article:section", content: post.tag },
         { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: post.title },
+        { name: "twitter:description", content: post.excerpt },
+        { name: "twitter:image", content: SITE_LOGO_URL },
       ],
-      links: [{ rel: "canonical", href: `/blog/${post.slug}` }],
+      links: [{ rel: "canonical", href: pageUrl }],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: safeJsonLd(buildBlogPostingJsonLd(post)),
+        },
+      ],
     };
   },
   component: BlogPost,

@@ -47,9 +47,29 @@ service cloud.firestore {
       return val == null || (val is string && val.size() <= maxLen);
     }
 
+    function isOptStr(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isOptStr500(val) {
+      return val == null || (val is string && val.size() <= 500);
+    }
+
     function isOptionalNumber(data, field, minVal, maxVal) {
       let val = data.get(field, null);
       return val == null || (val is number && val >= minVal && val <= maxVal);
+    }
+
+    function isOptNum(val, minVal, maxVal) {
+      return val == null || (val is number && val >= minVal && val <= maxVal);
+    }
+
+    function isOptPrice(val) {
+      return val == null || (val is number && val >= 0 && val <= 9999999);
+    }
+
+    function isOptDim(val) {
+      return val == null || (val is number && val >= 0 && val <= 300);
     }
 
     function isOptionalBool(data, field) {
@@ -57,8 +77,20 @@ service cloud.firestore {
       return val == null || val is bool;
     }
 
+    function isOptBool(val) {
+      return val == null || val is bool;
+    }
+
     function isOptionalStringList(data, field, maxItems, maxItemLen) {
       let val = data.get(field, null);
+      return val == null || (
+        val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || (val[0] is string && val[0].size() <= maxItemLen))
+      );
+    }
+
+    function isOptStrList(val, maxItems, maxItemLen) {
       return val == null || (
         val is list &&
         val.size() <= maxItems &&
@@ -118,43 +150,54 @@ service cloud.firestore {
         data.id == docId &&
         isValidSlug(data.slug) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
-        isOptionalString(data, 'sku', 60) &&
+        isOptStr(data.get('sku', null), 60) &&
         isValidId(data.category_id) &&
-        isOptionalString(data, 'brand_id', 128) &&
+        isOptStr(data.get('brand_id', null), 128) &&
         data.price is number && data.price >= 0 && data.price <= 9999999 &&
-        isOptionalNumber(data, 'old_price', 0, 9999999) &&
-        isOptionalNumber(data, 'transfer_price', 0, 9999999) &&
-        isOptionalNumber(data, 'card_price', 0, 9999999) &&
-        isOptionalNumber(data, 'wholesale_price', 0, 9999999) &&
+        isOptPrice(data.get('old_price', null)) &&
+        isOptPrice(data.get('transfer_price', null)) &&
+        isOptPrice(data.get('card_price', null)) &&
+        isOptPrice(data.get('wholesale_price', null)) &&
         data.stock is number && data.stock >= 0 && data.stock <= 999999 &&
         data.inventory_mode is string && data.inventory_mode in ['tracked', 'backorder', 'untracked'] &&
-        isOptionalNumber(data, 'rating', 0, 5) &&
-        isOptionalString(data, 'badge', 40) &&
-        isOptionalString(data, 'description', 20000) &&
-        isOptionalString(data, 'processor', 500) &&
-        isOptionalString(data, 'ram', 500) &&
-        isOptionalString(data, 'storage', 500) &&
-        isOptionalString(data, 'motherboard', 500) &&
-        isOptionalString(data, 'pc_case', 500) &&
-        isOptionalString(data, 'power_supply', 500) &&
-        isOptionalString(data, 'graphics_card', 500) &&
-        isOptionalString(data, 'operating_system', 500) &&
-        isOptionalString(data, 'warranty', 500) &&
-        isOptionalString(data, 'extras', 5000) &&
-        isOptionalString(data, 'image_url', 2000) &&
-        isOptionalStringList(data, 'gallery', 12, 2000) &&
-        isOptionalString(data, 'video_url', 2000) &&
-        isOptionalNumber(data, 'weight_kg', 0, 200) &&
-        isOptionalNumber(data, 'length_cm', 0, 300) &&
-        isOptionalNumber(data, 'width_cm', 0, 300) &&
-        isOptionalNumber(data, 'height_cm', 0, 300) &&
-        isOptionalString(data, 'specs', 20000) &&
+        isOptNum(data.get('rating', null), 0, 5) &&
+        isOptStr(data.get('badge', null), 40) &&
+        isOptStr(data.get('description', null), 20000) &&
+        isOptStr500(data.get('processor', null)) &&
+        isOptStr500(data.get('ram', null)) &&
+        isOptStr500(data.get('storage', null)) &&
+        isOptStr500(data.get('motherboard', null)) &&
+        isOptStr500(data.get('pc_case', null)) &&
+        isOptStr500(data.get('power_supply', null)) &&
+        isOptStr500(data.get('graphics_card', null)) &&
+        isOptStr500(data.get('operating_system', null)) &&
+        isOptStr500(data.get('warranty', null)) &&
+        isOptStr(data.get('extras', null), 5000) &&
+        isOptStr(data.get('image_url', null), 2000) &&
+        isOptStrList(data.get('gallery', null), 12, 2000) &&
+        isOptStr(data.get('video_url', null), 2000) &&
+        isOptNum(data.get('weight_kg', null), 0, 200) &&
+        isOptDim(data.get('length_cm', null)) &&
+        isOptDim(data.get('width_cm', null)) &&
+        isOptDim(data.get('height_cm', null)) &&
+        isOptStr(data.get('specs', null), 20000) &&
         data.is_active is bool &&
         data.is_featured is bool &&
-        isOptionalBool(data, 'is_offer') &&
+        isOptBool(data.get('is_offer', null)) &&
         data.free_shipping is bool &&
         data.created_at is timestamp &&
         data.updated_at is timestamp;
+    }
+
+    function isValidProductUpdate(data, prev, docId) {
+      return isValidProduct(data, docId) &&
+        data.created_at == prev.created_at &&
+        data.updated_at == request.time &&
+        !data.diff(prev).affectedKeys().hasAny(['id', 'created_at']) &&
+        (
+          data.category_id == prev.category_id ||
+          exists(/databases/$(database)/documents/categories/$(data.category_id))
+        );
     }
 
     function isValidProductPricing(data, docId) {
@@ -278,14 +321,17 @@ service cloud.firestore {
     function isValidAssemblyQuote(data, docId) {
       return data.keys().hasAll(['id', 'folio', 'project_name', 'customer_name', 'validity_days', 'gain_percent', 'items', 'cost_total', 'profit_total', 'total', 'created_at', 'updated_at']) &&
         data.keys().hasOnly([
-          'id', 'folio', 'project_name', 'customer_name', 'customer_contact',
+          'id', 'folio', 'project_name', 'category', 'customer_name', 'customer_contact',
           'validity_days', 'gain_percent', 'items', 'notes',
           'cost_total', 'profit_total', 'total',
-          'archived_at', 'archived_by', 'created_at', 'updated_at'
+          'archived_at', 'archived_by',
+          'published_product_id', 'published_product_slug',
+          'created_at', 'updated_at'
         ]) &&
         data.id == docId &&
         data.folio is string && data.folio.size() >= 1 && data.folio.size() <= 64 &&
         data.project_name is string && data.project_name.size() >= 1 && data.project_name.size() <= 200 &&
+        isOptionalString(data, 'category', 80) &&
         data.customer_name is string && data.customer_name.size() >= 1 && data.customer_name.size() <= 200 &&
         isOptionalString(data, 'customer_contact', 300) &&
         data.validity_days is number && data.validity_days >= 1 && data.validity_days <= 365 &&
@@ -297,6 +343,8 @@ service cloud.firestore {
         data.total is number && data.total >= 0 && data.total <= 99999999 &&
         isOptionalString(data, 'archived_at', 64) &&
         isOptionalString(data, 'archived_by', 128) &&
+        isOptionalString(data, 'published_product_id', 128) &&
+        isOptionalString(data, 'published_product_slug', 120) &&
         data.created_at is timestamp &&
         data.updated_at is timestamp;
     }
@@ -384,6 +432,17 @@ service cloud.firestore {
         data.created_at is timestamp;
     }
 
+    function isValidProductImage(data, docId) {
+      return data.keys().hasAll(['id', 'content_type', 'data_base64', 'size_bytes', 'created_at']) &&
+        data.keys().hasOnly(['id', 'content_type', 'data_base64', 'size_bytes', 'original_name', 'created_at']) &&
+        data.id == docId &&
+        data.content_type is string && data.content_type in ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] &&
+        data.data_base64 is string && data.data_base64.size() >= 1 && data.data_base64.size() <= 750000 &&
+        data.size_bytes is number && data.size_bytes >= 1 && data.size_bytes <= 560000 &&
+        isOptionalString(data, 'original_name', 200) &&
+        data.created_at is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules (Evaluation Order: Auth -> Static Validation -> Relational)
     // -------------------------------------------------------------------------
@@ -438,24 +497,8 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/categories/$(incoming().category_id));
       allow update: if isSignedIn() &&
         isValidId(productId) &&
-        isValidProduct(incoming(), productId) &&
-        incoming().created_at == existing().created_at &&
-        incoming().updated_at == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'slug', 'name', 'sku', 'category_id', 'brand_id',
-          'price', 'old_price', 'transfer_price', 'card_price', 'wholesale_price',
-          'stock', 'inventory_mode', 'rating', 'badge', 'description',
-          'processor', 'ram', 'storage', 'motherboard', 'pc_case',
-          'power_supply', 'graphics_card', 'operating_system', 'warranty', 'extras',
-          'image_url', 'gallery', 'video_url',
-          'weight_kg', 'length_cm', 'width_cm', 'height_cm', 'specs',
-          'is_active', 'is_featured', 'is_offer', 'free_shipping', 'updated_at'
-        ]) &&
         isAdmin() &&
-        (
-          incoming().category_id == existing().category_id ||
-          exists(/databases/$(database)/documents/categories/$(incoming().category_id))
-        );
+        isValidProductUpdate(request.resource.data, resource.data, productId);
       allow delete: if isSignedIn() && isValidId(productId) && isAdmin();
     }
 
@@ -610,10 +653,12 @@ service cloud.firestore {
         incoming().folio == existing().folio &&
         incoming().updated_at == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'project_name', 'customer_name', 'customer_contact',
+          'project_name', 'category', 'customer_name', 'customer_contact',
           'validity_days', 'gain_percent', 'items', 'notes',
           'cost_total', 'profit_total', 'total',
-          'archived_at', 'archived_by', 'updated_at'
+          'archived_at', 'archived_by',
+          'published_product_id', 'published_product_slug',
+          'updated_at'
         ]) &&
         isAdmin();
       allow delete: if isSignedIn() && isValidId(quoteId) && isAdmin();
@@ -713,6 +758,18 @@ service cloud.firestore {
         isAdmin();
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    match /product_images/{imageId} {
+      allow get: if isValidId(imageId);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(imageId) &&
+        isValidProductImage(incoming(), imageId) &&
+        incoming().created_at == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(imageId) && isAdmin();
     }
   }
 }

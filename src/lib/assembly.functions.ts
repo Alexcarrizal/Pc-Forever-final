@@ -9,13 +9,18 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from "firebase/firestore";
 
+import { saveAdminProduct } from "@/lib/admin.functions";
+import { slugifyProductName } from "@/lib/admin.shared";
 import {
   archiveAssemblyQuoteInputSchema,
   deleteAssemblyQuoteInputSchema,
 } from "@/lib/assembly-delete";
 import {
+  mapQuoteItemsToProductSpecs,
+  publishQuoteInputSchema,
   quoteInputSchema,
   quoteSchema,
   sortQuotesByTotal,
@@ -134,7 +139,11 @@ export async function getAssemblyCatalog() {
             : null,
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name, "es"));
+      .sort((a, b) => {
+        const costA = a.unit_cost ?? Number.POSITIVE_INFINITY;
+        const costB = b.unit_cost ?? Number.POSITIVE_INFINITY;
+        return costA - costB || a.name.localeCompare(b.name, "es");
+      });
 
     return { rounding, categories, products };
   } catch (error) {
@@ -156,6 +165,7 @@ export async function listAssemblyQuotes(): Promise<AssemblyQuotesListResponse> 
       const parsed = quoteSchema.parse({
         id: d.id,
         project_name: row["project_name"],
+        category: typeof row["category"] === "string" ? row["category"] : "",
         customer_name: row["customer_name"],
         customer_contact: row["customer_contact"] ?? "",
         validity_days: Number(row["validity_days"] ?? 7),
@@ -174,6 +184,10 @@ export async function listAssemblyQuotes(): Promise<AssemblyQuotesListResponse> 
         archived_at: typeof row["archived_at"] === "string" ? row["archived_at"] : null,
         archived_by: typeof row["archived_by"] === "string" ? row["archived_by"] : null,
         linked_orders_count: ordersByQuoteId.get(d.id)?.size ?? 0,
+        published_product_id:
+          typeof row["published_product_id"] === "string" ? row["published_product_id"] : null,
+        published_product_slug:
+          typeof row["published_product_slug"] === "string" ? row["published_product_slug"] : null,
       };
     });
 
@@ -221,6 +235,7 @@ export async function saveAssemblyQuote({ data }: { data: unknown }): Promise<As
       }
       await updateDoc(ref, {
         project_name: input.project_name,
+        category: input.category || null,
         customer_name: input.customer_name,
         customer_contact: input.customer_contact,
         validity_days: input.validity_days,
@@ -242,6 +257,14 @@ export async function saveAssemblyQuote({ data }: { data: unknown }): Promise<As
         total: totals.total,
         archived_at: null,
         archived_by: null,
+        published_product_id:
+          typeof existing["published_product_id"] === "string"
+            ? existing["published_product_id"]
+            : null,
+        published_product_slug:
+          typeof existing["published_product_slug"] === "string"
+            ? existing["published_product_slug"]
+            : null,
       };
     }
 
@@ -250,6 +273,7 @@ export async function saveAssemblyQuote({ data }: { data: unknown }): Promise<As
       id,
       folio,
       project_name: input.project_name,
+      category: input.category || null,
       customer_name: input.customer_name,
       customer_contact: input.customer_contact,
       validity_days: input.validity_days,
@@ -261,6 +285,8 @@ export async function saveAssemblyQuote({ data }: { data: unknown }): Promise<As
       total: totals.total,
       archived_at: null,
       archived_by: null,
+      published_product_id: null,
+      published_product_slug: null,
       created_at: serverTimestamp(),
       updated_at: serverTimestamp(),
     });
@@ -275,6 +301,8 @@ export async function saveAssemblyQuote({ data }: { data: unknown }): Promise<As
       total: totals.total,
       archived_at: null,
       archived_by: null,
+      published_product_id: null,
+      published_product_slug: null,
     };
   } catch (error) {
     if (
@@ -355,4 +383,195 @@ export async function restoreAssemblyQuote({
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+async function resolveUniqueProductSlug(
+  baseName: string,
+  preferredSlug: string | undefined,
+  excludeProductId?: string,
+): Promise<string> {
+  const rawBase = slugifyProductName(preferredSlug?.trim() || baseName) || "ensamble-pc";
+  const base = rawBase.slice(0, 110);
+  let candidate = base;
+  for (let suffix = 2; suffix <= 50; suffix++) {
+    const snap = await getDocs(
+      query(collection(db, "products"), where("slug", "==", candidate), limit(2)),
+    );
+    const conflict = snap.docs.find((d) => d.id !== excludeProductId);
+    if (!conflict) return candidate;
+    candidate = `${base.slice(0, 105)}-${suffix}`;
+  }
+  return `${base.slice(0, 95)}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+/**
+ * Publica una cotización de ensamble como producto en venta en el catálogo público,
+ * mapeando sus componentes a las especificaciones, guardando su costo en `product_pricing`
+ * (privado) y vinculando la cotización al producto publicado.
+ */
+export async function publishAssemblyQuoteAsProduct({
+  data,
+}: {
+  data: unknown;
+}): Promise<{ ok: true; productId: string; slug: string; updated: boolean }> {
+  await assertFirebaseAdmin();
+  const parsed = publishQuoteInputSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Revisa los datos para publicar en tienda.");
+  }
+  const input = parsed.data;
+
+  const quoteRef = doc(db, "assembly_quotes", input.quote_id);
+  const quoteSnap = await getDoc(quoteRef);
+  if (!quoteSnap.exists()) {
+    throw new Error("La cotización seleccionada ya no existe.");
+  }
+  const quoteRow = quoteSnap.data();
+  if (typeof quoteRow["archived_at"] === "string" && quoteRow["archived_at"]) {
+    throw new Error("Restaura esta cotización antes de publicarla en la tienda.");
+  }
+
+  const parsedQuote = quoteSchema.parse({
+    id: quoteSnap.id,
+    project_name: quoteRow["project_name"],
+    category: typeof quoteRow["category"] === "string" ? quoteRow["category"] : "",
+    customer_name: quoteRow["customer_name"],
+    customer_contact: quoteRow["customer_contact"] ?? "",
+    validity_days: Number(quoteRow["validity_days"] ?? 7),
+    gain_percent: Number(quoteRow["gain_percent"] ?? 0),
+    items: Array.isArray(quoteRow["items"]) ? quoteRow["items"] : [],
+    notes: typeof quoteRow["notes"] === "string" ? quoteRow["notes"] : "",
+  });
+
+  const existingPublishedId =
+    input.update_existing && typeof quoteRow["published_product_id"] === "string"
+      ? quoteRow["published_product_id"]
+      : undefined;
+
+  let targetProductId: string | undefined;
+  let existingProductSlug: string | undefined;
+  if (existingPublishedId) {
+    const existingProdSnap = await getDoc(doc(db, "products", existingPublishedId));
+    if (existingProdSnap.exists()) {
+      targetProductId = existingPublishedId;
+      const existingData = existingProdSnap.data();
+      if (typeof existingData["slug"] === "string" && existingData["slug"]) {
+        existingProductSlug = existingData["slug"];
+      }
+    }
+  }
+
+  const slug = await resolveUniqueProductSlug(
+    input.name,
+    input.slug?.trim() || existingProductSlug,
+    targetProductId,
+  );
+
+  const specs = mapQuoteItemsToProductSpecs(parsedQuote.items);
+  const cleanDescription =
+    input.description.trim() ||
+    [
+      "Equipo ensamblado a medida y probado antes de entrega.",
+      specs.summaryText,
+      parsedQuote.notes.trim(),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+  const savedProduct = await saveAdminProduct({
+    data: {
+      ...(targetProductId ? { id: targetProductId } : {}),
+      slug,
+      name: input.name,
+      sku: String(quoteRow["folio"] ?? "").slice(0, 60) || null,
+      category_id: input.category_id,
+      brand_id: null,
+      price: input.price,
+      old_price: null,
+      stock: input.inventory_mode === "tracked" ? input.stock : 0,
+      inventory_mode: input.inventory_mode,
+      badge: input.badge || null,
+      description: cleanDescription.slice(0, 20000),
+      processor: specs.processor,
+      ram: specs.ram,
+      storage: specs.storage,
+      motherboard: specs.motherboard,
+      pc_case: specs.pc_case,
+      power_supply: specs.power_supply,
+      graphics_card: specs.graphics_card,
+      operating_system: null,
+      warranty: null,
+      extras: specs.extras,
+      image_url: input.image_url?.trim() || null,
+      gallery: [],
+      video_url: null,
+      weight_kg: 8,
+      length_cm: 50,
+      width_cm: 30,
+      height_cm: 50,
+      specs: "",
+      is_featured: input.is_featured,
+      is_active: input.is_active,
+      is_offer: input.is_offer,
+      free_shipping: input.free_shipping,
+    },
+  });
+
+  // Guarda el costo privado del ensamble en product_pricing (nunca en products)
+  const quoteCostTotal = Number(quoteRow["cost_total"] ?? 0);
+  const safeCost = Number.isFinite(quoteCostTotal) && quoteCostTotal >= 0 ? quoteCostTotal : 0;
+  const rawMargin = Number(quoteRow["gain_percent"] ?? 0);
+  const safeMargin =
+    Number.isFinite(rawMargin) && rawMargin >= 0 && rawMargin <= 95 ? rawMargin : null;
+
+  const pricingRef = doc(db, "product_pricing", savedProduct.id);
+  const pricingPath = `product_pricing/${savedProduct.id}`;
+  try {
+    const existingPricingSnap = await getDoc(pricingRef);
+    const pricingPayload = {
+      cost_price: safeCost,
+      cost_currency: "MXN" as const,
+      cost_amount: safeCost,
+      exchange_rate: null,
+      add_iva: false,
+      target_margin: safeMargin,
+      wholesale_margin: null,
+      margin_manual: true,
+      price_manual: true,
+      supplier_url: null,
+    };
+    if (existingPricingSnap.exists()) {
+      await updateDoc(pricingRef, {
+        ...pricingPayload,
+        updated_at: serverTimestamp(),
+      });
+    } else {
+      await setDoc(pricingRef, {
+        product_id: savedProduct.id,
+        ...pricingPayload,
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, pricingPath);
+  }
+
+  const quotePath = `assembly_quotes/${input.quote_id}`;
+  try {
+    await updateDoc(quoteRef, {
+      published_product_id: savedProduct.id,
+      published_product_slug: slug,
+      updated_at: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, quotePath);
+  }
+
+  return {
+    ok: true,
+    productId: savedProduct.id,
+    slug,
+    updated: Boolean(targetProductId),
+  };
 }

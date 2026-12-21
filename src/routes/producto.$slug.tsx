@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { Link, createFileRoute, notFound } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { Link, createFileRoute, isNotFound, notFound, useRouter } from "@tanstack/react-router";
 import {
   Cpu,
   CreditCard,
   MessageCircle,
+  RefreshCw,
   ShieldCheck,
   ShoppingCart,
   Truck,
@@ -33,10 +34,16 @@ import { discounted } from "@/lib/money";
 import {
   getProductAvailabilityLabel,
   getProductAvailabilityTone,
-  getProductSchemaAvailabilityUrl,
   resolveProductAvailability,
 } from "@/lib/product-availability";
 import { productShareImage } from "@/lib/product-share";
+import {
+  AUTHORIZED_WARRANTY_POLICY,
+  buildProductFallbackHead,
+  buildProductJsonLd,
+  canonicalUrl,
+  safeJsonLd,
+} from "@/lib/seo";
 
 const DETAIL_TONE_DOT_CLASS = {
   success: "bg-success",
@@ -113,81 +120,59 @@ function PaymentOptionsSection({ price }: { price: number }) {
 }
 
 export const Route = createFileRoute("/producto/$slug")({
-  ssr: false,
   loader: async ({ params }) => {
     const result = await getProductDetail({ data: { slug: params.slug } });
     if (!result) throw notFound();
     return result;
   },
-  head: ({ loaderData }) => {
+  head: ({ loaderData, match }) => {
     if (!loaderData) {
-      return {
-        meta: [
-          { title: "Producto no disponible | PC Forever" },
-          { name: "description", content: "Este producto no está disponible en PC Forever." },
-          { property: "og:title", content: "Producto no disponible | PC Forever" },
-          { property: "og:description", content: "Este producto no está disponible en PC Forever." },
-          { property: "og:type", content: "website" },
-          { name: "twitter:card", content: "summary_large_image" },
-          { name: "robots", content: "noindex" },
-        ],
-      };
+      const isTransientError = match.status === "error" && !isNotFound(match.error);
+      return buildProductFallbackHead(isTransientError ? "transient-error" : "not-found");
     }
     const { product } = loaderData;
     const cleanDescText = product.description?.trim() ?? "";
+    const title = `${product.name} | PC Forever`;
     const desc = `${product.name} en ${formatMXN(product.price)} MXN.${cleanDescText ? ` ${cleanDescText}` : ""}`.slice(0, 155);
-    const pageUrl = `https://pcforever.com.mx/producto/${product.slug}`;
+    const pageUrl = canonicalUrl(`/producto/${encodeURIComponent(product.slug)}`);
     const imageUrl = productShareImage(product.imageUrl);
     return {
       meta: [
-        { title: `${product.name} | PC Forever` },
+        { title },
         { name: "description", content: desc },
-        { property: "og:title", content: `${product.name} | PC Forever` },
+        { property: "og:title", content: title },
         { property: "og:description", content: desc },
         { property: "og:type", content: "product" },
-        { name: "twitter:card", content: "summary_large_image" },
         { property: "og:url", content: pageUrl },
-        ...(imageUrl ? [
-          { property: "og:image", content: imageUrl },
-          { name: "twitter:image", content: imageUrl },
-          { property: "og:image:alt", content: product.name },
-          ...(imageUrl.includes("share=1") ? [
-            { property: "og:image:type", content: "image/jpeg" },
-            { property: "og:image:width", content: "1200" },
-            { property: "og:image:height", content: "630" },
-          ] : []),
-        ] : []),
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: desc },
+        ...(imageUrl
+          ? [
+              { property: "og:image", content: imageUrl },
+              { name: "twitter:image", content: imageUrl },
+              { property: "og:image:alt", content: product.name },
+              ...(imageUrl.includes("share=1")
+                ? [
+                    { property: "og:image:type", content: "image/jpeg" },
+                    { property: "og:image:width", content: "1200" },
+                    { property: "og:image:height", content: "630" },
+                  ]
+                : []),
+            ]
+          : []),
       ],
       links: [{ rel: "canonical", href: pageUrl }],
       scripts: [
         {
           type: "application/ld+json",
-          children: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "Product",
-            name: product.name,
-            sku: product.sku,
-            brand: { "@type": "Brand", name: product.brand },
-            offers: {
-              "@type": "Offer",
-              priceCurrency: "MXN",
-              price: product.price,
-              availability: getProductSchemaAvailabilityUrl(
-                resolveProductAvailability({
-                  is_active: true,
-                  price: product.price,
-                  stock: product.stock,
-                  inventory_mode: product.inventoryMode,
-                }),
-              ),
-            },
-          }),
+          children: safeJsonLd(buildProductJsonLd(product)),
         },
       ],
     };
   },
   notFoundComponent: ProductoNoEncontrado,
-  errorComponent: ProductoNoEncontrado,
+  errorComponent: ProductoErrorTemporal,
   component: ProductoDetalle,
 });
 
@@ -217,8 +202,13 @@ function ProductoDetalle() {
     ),
   );
   const [active, setActive] = useState(0);
+  useEffect(() => {
+    setActive(0);
+    setFailedImages({});
+  }, [product.slug]);
   const video = resolveVideoSource(product.videoUrl);
-  const current = images[active] ?? images[0];
+  const safeActive = active < images.length ? active : 0;
+  const current = images[safeActive] ?? images[0];
   const discount =
     !soldOut && product.oldPrice != null && Number.isFinite(product.oldPrice) && product.oldPrice > product.price
       ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
@@ -261,7 +251,7 @@ function ProductoDetalle() {
                   onClick={() => setActive(i)}
                   aria-label={`Ver foto ${i + 1} de ${product.name}`}
                   className={`surface-card relative aspect-square overflow-hidden rounded-lg bg-product-image-bg transition-colors hover:border-primary/50 ${
-                    i === active ? "border-primary" : ""
+                    i === safeActive ? "border-primary" : ""
                   }`}
                 >
                   <img
@@ -467,10 +457,7 @@ function ProductoDetalle() {
             Enviamos a toda la República Mexicana, tenemos envíos locales, por medio de UBER, o
             puedes pasar directamente a nuestro local.
           </p>
-          <p className="mt-4">
-            La garantía del producto depende del distribuidor, pero en caso de requerirla el tiempo
-            de cambio o reparación del producto se resuelve en un lapso de 15 a 30 días hábiles.
-          </p>
+          <p className="mt-4">{AUTHORIZED_WARRANTY_POLICY}</p>
         </TabsContent>
         <TabsContent value="opiniones" className="surface-card mt-6 rounded-xl p-6 text-sm text-muted-foreground">
           Aún no hay opiniones publicadas de este producto. Sé el primero en compartir tu
@@ -502,6 +489,26 @@ function ProductoNoEncontrado() {
       <Button className="mt-8" asChild>
         <Link to="/catalogo">Ir al catálogo</Link>
       </Button>
+    </div>
+  );
+}
+
+function ProductoErrorTemporal() {
+  const router = useRouter();
+  return (
+    <div role="alert" className="mx-auto max-w-2xl px-4 py-24 text-center">
+      <h1 className="text-3xl font-bold">No pudimos cargar este producto en este momento</h1>
+      <p className="mt-3 text-muted-foreground">
+        El catálogo presenta una interrupción temporal. Intenta de nuevo en unos instantes.
+      </p>
+      <div className="mt-8 flex flex-wrap justify-center gap-3">
+        <Button type="button" onClick={() => void router.invalidate()}>
+          <RefreshCw className="size-4" /> Reintentar
+        </Button>
+        <Button variant="outline" asChild>
+          <Link to="/catalogo">Ir al catálogo</Link>
+        </Button>
+      </div>
     </div>
   );
 }

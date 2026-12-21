@@ -3,27 +3,34 @@ import { ArrowRight, CalendarDays, Clock } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { POSTS, formatPostDate } from "@/lib/blog-data";
+import { SITE_LOGO_URL, canonicalUrl } from "@/lib/seo";
 
 export const Route = createFileRoute("/blog/")({
-  head: () => ({
-    meta: [
-      { title: "Blog de tecnología: guías y comparativas | PC Forever" },
-      {
-        name: "description",
-        content:
-          "Guías de compra, comparativas de hardware, noticias y tutoriales escritos por los técnicos de PC Forever México.",
-      },
-      { property: "og:title", content: "Blog de tecnología | PC Forever" },
-      {
-        property: "og:description",
-        content: "Comparativas de GPU, mantenimiento de PC y guías de compra sin tecnicismos.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/blog" },
-    ],
-    links: [{ rel: "canonical", href: "/blog" }],
-  }),
+  head: () => {
+    const title = "Blog de tecnología: guías y comparativas | PC Forever";
+    const description =
+      "Guías de compra, comparativas de hardware, noticias y tutoriales escritos por los técnicos de PC Forever México.";
+    const pageUrl = canonicalUrl("/blog");
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: "Blog de tecnología | PC Forever" },
+        {
+          property: "og:description",
+          content: "Comparativas de GPU, mantenimiento de PC y guías de compra sin tecnicismos.",
+        },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: pageUrl },
+        { property: "og:image", content: SITE_LOGO_URL },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: "Blog de tecnología | PC Forever" },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: SITE_LOGO_URL },
+      ],
+      links: [{ rel: "canonical", href: pageUrl }],
+    };
+  },
   component: Blog,
 });
 

@@ -3,7 +3,7 @@ import { ASSEMBLY_SLOTS } from "./assembly.shared";
 const categoryNames: Record<(typeof ASSEMBLY_SLOTS)[number], readonly string[]> = {
   "Procesador (CPU)": ["Procesadores", "Procesador", "CPU"],
   "Tarjeta madre": ["Tarjeta Madre", "Tarjetas Madre"],
-  "Memoria RAM": ["Memoria RAM", "Memorias RAM"],
+  "Memoria RAM": ["Memoria RAM", "Memorias RAM", "RAM", "Memorias", "Memoria"],
   "Almacenamiento": ["Almacenamiento"],
   "Tarjeta de video (GPU)": ["Tarjetas de Video", "Tarjeta de Video", "GPU"],
   "Fuente de poder": ["Fuente de poder", "Fuentes de poder"],

@@ -24,13 +24,30 @@ export function quoteTerms(validityDays: number): { title: string; body: string 
   ];
 }
 
-async function loadLogo(url: string): Promise<{ data: string; w: number; h: number } | null> {
+async function loadLogo(url: string): Promise<{ data: string; format: "PNG" | "JPEG" | "WEBP"; w: number; h: number } | null> {
   try {
-    const blob = await (await fetch(url)).blob();
-    const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(blob); });
-    const img = new Image(); img.src = data; await img.decode();
-    return { data, w: img.naturalWidth, h: img.naturalHeight };
-  } catch { return null; }
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const data = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+    const format: "PNG" | "JPEG" | "WEBP" =
+      data.startsWith("data:image/png") || blob.type === "image/png"
+        ? "PNG"
+        : data.startsWith("data:image/webp") || blob.type === "image/webp"
+          ? "WEBP"
+          : "JPEG";
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    return { data, format, w: img.naturalWidth, h: img.naturalHeight };
+  } catch {
+    return null;
+  }
 }
 
 export async function buildQuotePdf(quote: AssemblyQuote, logoUrl?: string): Promise<Blob> {
@@ -43,8 +60,14 @@ export async function buildQuotePdf(quote: AssemblyQuote, logoUrl?: string): Pro
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 4, "F");
   doc.setFillColor(...RED); doc.rect(0, 4, W, 1.2, "F");
   // Logo
+  const maxLogoW = 96;
   const logoH = 30;
-  if (logo) doc.addImage(logo.data, "JPEG", M, 11, (logo.w / logo.h) * logoH, logoH);
+  if (logo && logo.w > 0 && logo.h > 0) {
+    const ratio = logo.w / logo.h;
+    const drawW = Math.min(maxLogoW, ratio * logoH);
+    const drawH = drawW / ratio;
+    doc.addImage(logo.data, logo.format, M, 11 + (logoH - drawH) / 2, drawW, drawH);
+  }
   // Quote box
   doc.setFillColor(...NAVY); doc.roundedRect(122, 11, 73, 30, 2, 2, "F");
   doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(16);

@@ -7,27 +7,45 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { WHATSAPP_URL } from "@/lib/store-data";
+import {
+  SITE_LOGO_URL,
+  buildLocalBusinessJsonLd,
+  canonicalUrl,
+  safeJsonLd,
+} from "@/lib/seo";
 
 export const Route = createFileRoute("/contacto")({
-  head: () => ({
-    meta: [
-      { title: "Contacto y sucursal | PC Forever México" },
-      {
-        name: "description",
-        content:
-          "Escríbenos por WhatsApp, correo o visítanos en nuestra sucursal. Horarios, teléfono y mapa de PC Forever en Ciudad de México.",
-      },
-      { property: "og:title", content: "Contacto y sucursal | PC Forever México" },
-      {
-        property: "og:description",
-        content: "Atención por WhatsApp, correo y en tienda. Lun a Vie 9:30 – 20:00.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/contacto" },
-    ],
-    links: [{ rel: "canonical", href: "/contacto" }],
-  }),
+  head: () => {
+    const title = "Contacto y sucursal | PC Forever México";
+    const description =
+      "Escríbenos por WhatsApp, correo o visítanos en nuestra sucursal en Estado de México. Horarios, teléfono y mapa de PC Forever.";
+    const pageUrl = canonicalUrl("/contacto");
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        {
+          property: "og:description",
+          content: "Atención por WhatsApp, correo y en tienda. Lun a Vie 9:30 – 20:00.",
+        },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: pageUrl },
+        { property: "og:image", content: SITE_LOGO_URL },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: SITE_LOGO_URL },
+      ],
+      links: [{ rel: "canonical", href: pageUrl }],
+      scripts: [
+        {
+          type: "application/ld+json",
+          children: safeJsonLd(buildLocalBusinessJsonLd()),
+        },
+      ],
+    };
+  },
   component: Contacto,
 });
 

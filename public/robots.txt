@@ -1,14 +1,46 @@
 User-agent: Googlebot
 Allow: /
+Allow: /api/public/img/
+Disallow: /admin
+Disallow: /cuenta
+Disallow: /auth
+Disallow: /carrito
+Disallow: /api/
 
 User-agent: Bingbot
 Allow: /
+Allow: /api/public/img/
+Disallow: /admin
+Disallow: /cuenta
+Disallow: /auth
+Disallow: /carrito
+Disallow: /api/
 
 User-agent: Twitterbot
 Allow: /
+Allow: /api/public/img/
+Disallow: /admin
+Disallow: /cuenta
+Disallow: /auth
+Disallow: /carrito
+Disallow: /api/
 
 User-agent: facebookexternalhit
 Allow: /
+Allow: /api/public/img/
+Disallow: /admin
+Disallow: /cuenta
+Disallow: /auth
+Disallow: /carrito
+Disallow: /api/
 
 User-agent: *
 Allow: /
+Allow: /api/public/img/
+Disallow: /admin
+Disallow: /cuenta
+Disallow: /auth
+Disallow: /carrito
+Disallow: /api/
+
+Sitemap: https://pcforever.com.mx/sitemap.xml

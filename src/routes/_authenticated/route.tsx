@@ -4,6 +4,9 @@ import { waitForAuthReady } from "@/lib/firebase";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
+  head: () => ({
+    meta: [{ name: "robots", content: "noindex, nofollow" }],
+  }),
   beforeLoad: async ({ location }) => {
     const user = await waitForAuthReady();
     if (!user) {

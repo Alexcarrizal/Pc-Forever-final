@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { buildQuotePdf, quoteWhatsAppUrl, quoteTerms } from "@/lib/quote-pdf";
 import { Button } from "@/components/ui/button";
 
-const LOGO_URL = "/favicon.png";
+const LOGO_URL = "/assets/aistudio/image_1aaaab4c.png";
 import { quoteDate, quoteMoney } from "./quote-print.helpers";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { quoteExpiresAt, type AssemblyQuote } from "@/lib/assembly.shared";
@@ -46,8 +46,8 @@ export function QuotePrint({ quote, onClose }: { quote: AssemblyQuote | null; on
         <article className="quote-document overflow-hidden rounded-lg border border-border">
           <div className="quote-bar h-1.5" />
           <div className="space-y-6 p-6 sm:p-8">
-          <header className="flex flex-wrap items-start justify-between gap-4">
-            <img src={LOGO_URL} alt="PCForever" className="h-24 w-auto" />
+          <header className="flex flex-wrap items-center justify-between gap-4">
+            <img src={LOGO_URL} alt="PCForever — Venta, reparación y actualización de computadoras" className="h-24 w-auto object-contain sm:h-28" />
             <div className="quote-navy rounded-md px-5 py-3 text-right">
               <h3 className="text-xl font-bold tracking-wide">COTIZACIÓN</h3>
               <p className="font-mono text-sm font-semibold">{quote.folio}</p>
