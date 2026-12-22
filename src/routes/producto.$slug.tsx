@@ -42,6 +42,7 @@ import {
   buildProductFallbackHead,
   buildProductJsonLd,
   canonicalUrl,
+  cleanPlainText,
   safeJsonLd,
 } from "@/lib/seo";
 
@@ -131,7 +132,7 @@ export const Route = createFileRoute("/producto/$slug")({
       return buildProductFallbackHead(isTransientError ? "transient-error" : "not-found");
     }
     const { product } = loaderData;
-    const cleanDescText = product.description?.trim() ?? "";
+    const cleanDescText = cleanPlainText(product.description ?? "");
     const title = `${product.name} | PC Forever`;
     const desc = `${product.name} en ${formatMXN(product.price)} MXN.${cleanDescText ? ` ${cleanDescText}` : ""}`.slice(0, 155);
     const pageUrl = canonicalUrl(`/producto/${encodeURIComponent(product.slug)}`);

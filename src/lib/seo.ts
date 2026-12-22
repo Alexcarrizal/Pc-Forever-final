@@ -182,9 +182,136 @@ export function buildLocalBusinessJsonLd() {
   };
 }
 
+const MAX_SCHEMA_DESCRIPTION_LENGTH = 1000;
+
+/**
+ * Limpia etiquetas HTML, bloques script/style, entidades comunes y espacios redundantes
+ * para obtener texto plano seguro para metadatos y JSON-LD.
+ */
+export function cleanPlainText(value: string): string {
+  if (typeof value !== "string" || !value) return "";
+  return value
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/(?:&#39;|&apos;)/gi, "'")
+    .replace(INVALID_XML_10_CHARS_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function truncateCleanText(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const sliced = text.slice(0, maxLength);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const boundary = lastSpace > Math.floor(maxLength * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+  return boundary.replace(/[,;:\s-]+$/, "").trim();
+}
+
+function hasRealProductBrand(brand: string | undefined): string | null {
+  const cleaned = cleanPlainText(brand ?? "");
+  if (!cleaned || PLACEHOLDER_BRANDS.has(cleaned.toLowerCase())) return null;
+  return cleaned;
+}
+
+/**
+ * Resuelve la descripción real del producto para JSON-LD `Product` sin inventar características:
+ * 1. Prioriza `product.description` limpio de HTML y espacios innecesarios.
+ * 2. Si está vacío, usa `product.specs` real de la ficha (texto o lista de especificaciones/componentes).
+ * 3. Si tampoco hay especificaciones, compone un resumen estrictamente con los datos reales
+ *    disponibles del producto (nombre, marca real, categoría y SKU).
+ */
+export function resolveProductSchemaDescription(product: NormalizedCatalogProduct): string {
+  const directDescription = cleanPlainText(product.description ?? "");
+  if (directDescription) {
+    return truncateCleanText(directDescription, MAX_SCHEMA_DESCRIPTION_LENGTH);
+  }
+
+  if (typeof product.specs === "string") {
+    const cleanSpecs = cleanPlainText(product.specs);
+    if (cleanSpecs) {
+      return truncateCleanText(cleanSpecs, MAX_SCHEMA_DESCRIPTION_LENGTH);
+    }
+  } else if (Array.isArray(product.specs) && product.specs.length > 0) {
+    const parts: string[] = [];
+    for (const entry of product.specs) {
+      const label = cleanPlainText(entry.label);
+      const value = cleanPlainText(entry.value);
+      if (label && value) {
+        parts.push(`${label}: ${value}`);
+      }
+    }
+    if (parts.length > 0) {
+      return truncateCleanText(`${parts.join(". ")}.`, MAX_SCHEMA_DESCRIPTION_LENGTH);
+    }
+  }
+
+  const name = cleanPlainText(product.name ?? "");
+  if (!name) return "";
+
+  const facts: string[] = [name];
+  const realBrand = hasRealProductBrand(product.brand);
+  if (realBrand) {
+    facts.push(`Marca: ${realBrand}`);
+  }
+  const categoryName = cleanPlainText(product.categoryName ?? "");
+  if (categoryName) {
+    facts.push(`Categoría: ${categoryName}`);
+  }
+  const sku = cleanPlainText(product.sku ?? "");
+  if (sku) {
+    facts.push(`SKU: ${sku}`);
+  }
+
+  return truncateCleanText(`${facts.join(". ")}.`, MAX_SCHEMA_DESCRIPTION_LENGTH);
+}
+
+/**
+ * Construye `OfferShippingDetails` únicamente cuando el costo de paquetería nacional
+ * es verificable (`product.freeShipping === true`, $0 MXN, envío nacional MX, tránsito 2–5 días).
+ *
+ * Para productos sin envío gratuito, la paquetería nacional y Uber/DiDi se cotizan según destino,
+ * por lo que no se inventan tarifas ni se emite un `OfferShippingDetails` incompleto.
+ */
+export function buildProductOfferShippingDetails(
+  product: Pick<NormalizedCatalogProduct, "freeShipping">,
+): Record<string, unknown> | undefined {
+  if (product.freeShipping !== true) {
+    return undefined;
+  }
+
+  return {
+    "@type": "OfferShippingDetails",
+    shippingRate: {
+      "@type": "MonetaryAmount",
+      value: 0,
+      currency: "MXN",
+    },
+    shippingDestination: {
+      "@type": "DefinedRegion",
+      addressCountry: "MX",
+    },
+    deliveryTime: {
+      "@type": "ShippingDeliveryTime",
+      transitTime: {
+        "@type": "QuantitativeValue",
+        minValue: 2,
+        maxValue: 5,
+        unitCode: "DAY",
+      },
+    },
+  };
+}
+
 /**
  * Datos estructurados Schema.org `Product` para fichas de producto.
- * Omite cualquier campo ausente en lugar de inventar valores.
+ * Omite cualquier campo no verificable en lugar de inventar valores.
+ * No declara `hasMerchantReturnPolicy` mientras no exista una política de devoluciones definida.
  */
 export function buildProductJsonLd(product: NormalizedCatalogProduct) {
   const pageUrl = canonicalUrl(`/producto/${encodeURIComponent(product.slug)}`);
@@ -195,17 +322,21 @@ export function buildProductJsonLd(product: NormalizedCatalogProduct) {
     inventory_mode: product.inventoryMode,
   });
 
-  const description = product.description?.trim() ?? "";
+  const description = resolveProductSchemaDescription(product);
   const sku = product.sku?.trim() ?? "";
-  const brand = product.brand?.trim() ?? "";
-  const hasRealBrand = Boolean(brand) && !PLACEHOLDER_BRANDS.has(brand.toLowerCase());
+  const realBrand = hasRealProductBrand(product.brand);
   const images = resolveProductSchemaImages(product);
+  const shippingDetails = buildProductOfferShippingDetails(product);
 
   const offer: Record<string, unknown> = {
     "@type": "Offer",
     url: pageUrl,
     priceCurrency: "MXN",
     availability: getProductSchemaAvailabilityUrl(availability),
+    availableDeliveryMethod: [
+      "https://schema.org/ParcelService",
+      "https://schema.org/OnSitePickup",
+    ],
     seller: {
       "@type": "Organization",
       name: SITE_NAME,
@@ -215,6 +346,9 @@ export function buildProductJsonLd(product: NormalizedCatalogProduct) {
 
   if (Number.isFinite(product.price) && product.price > 0) {
     offer["price"] = product.price;
+  }
+  if (shippingDetails) {
+    offer["shippingDetails"] = shippingDetails;
   }
 
   const schema: Record<string, unknown> = {
@@ -236,8 +370,8 @@ export function buildProductJsonLd(product: NormalizedCatalogProduct) {
   if (sku) {
     schema["sku"] = sku;
   }
-  if (hasRealBrand) {
-    schema["brand"] = { "@type": "Brand", name: brand };
+  if (realBrand) {
+    schema["brand"] = { "@type": "Brand", name: realBrand };
   }
 
   return schema;

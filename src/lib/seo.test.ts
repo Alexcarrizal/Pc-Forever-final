@@ -15,8 +15,11 @@ import {
   buildLocalBusinessJsonLd,
   buildProductFallbackHead,
   buildProductJsonLd,
+  buildProductOfferShippingDetails,
   buildSitemapXml,
   canonicalUrl,
+  cleanPlainText,
+  resolveProductSchemaDescription,
   resolveProductSchemaImages,
   safeJsonLd,
   SITE_ORIGIN,
@@ -77,7 +80,58 @@ test("safeJsonLd escapes HTML/XSS, supports undefined, and bounds deep/cyclic ne
   assert.doesNotThrow(() => JSON.parse(safeJsonLd(deep)));
 });
 
-test("buildProductJsonLd includes real fields, MXN Offer, and accurate availability", () => {
+test("cleanPlainText strips HTML tags, script/style blocks, entities, and excess whitespace", () => {
+  assert.equal(
+    cleanPlainText(
+      "<p>Unidad <b>SSD</b>&nbsp;2.5&quot;   SATA &amp; NVMe</p><script>alert(1)</script>\n\n  <style>.x{}</style> rápida",
+    ),
+    'Unidad SSD 2.5" SATA & NVMe rápida',
+  );
+  assert.equal(cleanPlainText("   \n\t  "), "");
+});
+
+test("resolveProductSchemaDescription prioritizes cleaned description, then real specs, then real product facts", () => {
+  const fromDescription = resolveProductSchemaDescription(
+    makeProduct({
+      description: "<p>Disco   <b>SSD</b>&nbsp;SATA III</p>",
+      specs: "Especificaciones secundarias",
+    }),
+  );
+  assert.equal(fromDescription, "Disco SSD SATA III");
+
+  const fromSpecsString = resolveProductSchemaDescription(
+    makeProduct({
+      description: "   ",
+      specs: "<div>Monitor Curvo 30&quot;\n\nFull HD</div>",
+    }),
+  );
+  assert.equal(fromSpecsString, 'Monitor Curvo 30" Full HD');
+
+  const fromSpecsArray = resolveProductSchemaDescription(
+    makeProduct({
+      description: "",
+      specs: [
+        { label: "Procesador", value: "AMD Ryzen 7 5700G" },
+        { label: "RAM", value: "16GB DDR4" },
+      ],
+    }),
+  );
+  assert.equal(fromSpecsArray, "Procesador: AMD Ryzen 7 5700G. RAM: 16GB DDR4.");
+
+  const fromRealFacts = resolveProductSchemaDescription(
+    makeProduct({
+      description: "   ",
+      specs: [],
+      name: "8GB BUS 2666 OEM",
+      brand: "Genérico",
+      categoryName: "Ram",
+      sku: undefined,
+    }),
+  );
+  assert.equal(fromRealFacts, "8GB BUS 2666 OEM. Categoría: Ram.");
+});
+
+test("buildProductJsonLd includes real fields, MXN Offer, accurate availability, and never invents return policy", () => {
   const inStock = buildProductJsonLd(makeProduct({ stock: 5, inventoryMode: "tracked" }));
   assert.equal(inStock["@context"], "https://schema.org");
   assert.equal(inStock["@type"], "Product");
@@ -86,20 +140,73 @@ test("buildProductJsonLd includes real fields, MXN Offer, and accurate availabil
   assert.deepEqual(inStock["brand"], { "@type": "Brand", name: "Stylos" });
   assert.equal(inStock["image"], `${SITE_ORIGIN}/api/public/img/ssd-120.jpg`);
   assert.equal(inStock["description"], "Unidad de estado sólido 2.5 pulgadas SATA III.");
+  assert.equal("hasMerchantReturnPolicy" in inStock, false);
 
   const offer = inStock["offers"] as Record<string, unknown>;
   assert.equal(offer["@type"], "Offer");
   assert.equal(offer["priceCurrency"], "MXN");
   assert.equal(offer["price"], 599);
   assert.equal(offer["availability"], "https://schema.org/InStock");
+  assert.deepEqual(offer["availableDeliveryMethod"], [
+    "https://schema.org/ParcelService",
+    "https://schema.org/OnSitePickup",
+  ]);
+  assert.equal("shippingDetails" in offer, false);
+  assert.equal("hasMerchantReturnPolicy" in offer, false);
 });
 
-test("buildProductJsonLd omits missing SKU, placeholder brand, empty description, and zero price", () => {
+test("buildProductJsonLd emits OfferShippingDetails only for verifiable free-shipping products without invented handlingTime", () => {
+  assert.equal(buildProductOfferShippingDetails({ freeShipping: false }), undefined);
+  assert.equal(buildProductOfferShippingDetails({ freeShipping: undefined }), undefined);
+
+  const freeProduct = buildProductJsonLd(
+    makeProduct({
+      slug: "laptop-hp-255r-g10",
+      name: "Laptop HP 255R G10",
+      price: 10560,
+      freeShipping: true,
+      description: "",
+      specs: "AMD Ryzen 3 7335U | 8GB RAM | SSD 512GB",
+    }),
+  );
+
+  assert.equal(freeProduct["description"], "AMD Ryzen 3 7335U | 8GB RAM | SSD 512GB");
+  const offer = freeProduct["offers"] as Record<string, unknown>;
+  assert.equal("hasMerchantReturnPolicy" in offer, false);
+  assert.deepEqual(offer["shippingDetails"], {
+    "@type": "OfferShippingDetails",
+    shippingRate: {
+      "@type": "MonetaryAmount",
+      value: 0,
+      currency: "MXN",
+    },
+    shippingDestination: {
+      "@type": "DefinedRegion",
+      addressCountry: "MX",
+    },
+    deliveryTime: {
+      "@type": "ShippingDeliveryTime",
+      transitTime: {
+        "@type": "QuantitativeValue",
+        minValue: 2,
+        maxValue: 5,
+        unitCode: "DAY",
+      },
+    },
+  });
+  const deliveryTime = (offer["shippingDetails"] as Record<string, unknown>)[
+    "deliveryTime"
+  ] as Record<string, unknown>;
+  assert.equal("handlingTime" in deliveryTime, false);
+});
+
+test("buildProductJsonLd omits missing SKU, placeholder brand, missing image, and zero price while deriving real fallback description", () => {
   const minimal = buildProductJsonLd(
     makeProduct({
       sku: undefined,
       brand: "Genérico",
       description: "   ",
+      specs: [],
       imageUrl: undefined,
       gallery: [],
       price: 0,
@@ -110,11 +217,16 @@ test("buildProductJsonLd omits missing SKU, placeholder brand, empty description
 
   assert.equal("sku" in minimal, false);
   assert.equal("brand" in minimal, false);
-  assert.equal("description" in minimal, false);
+  assert.equal(
+    minimal["description"],
+    "Unidad SSD Stylos 120 GB SATA III. Categoría: Almacenamiento.",
+  );
   assert.equal("image" in minimal, false);
 
   const offer = minimal["offers"] as Record<string, unknown>;
   assert.equal("price" in offer, false);
+  assert.equal("shippingDetails" in offer, false);
+  assert.equal("hasMerchantReturnPolicy" in offer, false);
   assert.equal(offer["availability"], "https://schema.org/OutOfStock");
 });
 
