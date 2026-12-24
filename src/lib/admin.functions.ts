@@ -281,7 +281,20 @@ export async function saveAdminProduct({
     });
     return { ok: true, id };
   } catch (error) {
-    if (error instanceof Error && error.message.includes("Producto no encontrado")) throw error;
+    if (
+      error instanceof Error &&
+      [
+        "Producto no encontrado",
+        "Ya existe otro producto con ese slug",
+        "El slug anterior ya está reservado",
+        "El nuevo slug está reservado",
+        "El producto cambió mientras se guardaba",
+        "El identificador del producto ya existe",
+        "Ese slug está reservado",
+      ].some((message) => error.message.includes(message))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
