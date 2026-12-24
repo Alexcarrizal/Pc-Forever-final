@@ -78,6 +78,17 @@
       },
       "required": ["id", "slug", "name", "category_id", "price", "stock", "inventory_mode", "is_active", "is_featured", "free_shipping", "created_at", "updated_at"]
     },
+    "ProductSlugRedirect": {
+      "title": "ProductSlugRedirect",
+      "description": "Public lookup mapping for historical product slugs to stable product document IDs. Contains no product pricing or supplier data.",
+      "type": "object",
+      "properties": {
+        "product_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["product_id", "created_at", "updated_at"]
+    },
     "ProductPricing": {
       "title": "ProductPricing",
       "description": "Admin-only private supplier cost, USD exchange rate, and margin settings for a product.",
@@ -336,6 +347,10 @@
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
       "description": "Public catalog products without private supplier costs."
+    },
+    "/product_slug_redirects/{slug}": {
+      "schema": { "$ref": "#/entities/ProductSlugRedirect" },
+      "description": "Public exact-key lookup of historical product slugs; writes are restricted to verified administrators."
     },
     "/product_pricing/{productId}": {
       "schema": { "$ref": "#/entities/ProductPricing" },

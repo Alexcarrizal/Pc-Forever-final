@@ -393,3 +393,55 @@ export async function fetchActiveProductBySlugServer(
   const first = docs[0];
   return first ? pickPublicProductDoc(first) : null;
 }
+
+/** Resuelve un slug histórico a la dirección vigente de un producto activo. */
+export async function fetchActiveProductSlugRedirectServer(slug: string): Promise<string | null> {
+  const cleanSlug = slug.trim();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug) || cleanSlug.length > 120) return null;
+  const { projectId, firestoreDatabaseId, apiKey } = getValidatedPublicFirebaseConfig();
+  const base = getFirestoreDocumentsBaseUrl(projectId, firestoreDatabaseId);
+  const headers = { "x-goog-api-key": apiKey };
+  const redirectResponse = await fetch(
+    `${base}/product_slug_redirects/${encodeURIComponent(cleanSlug)}?mask.fieldPaths=product_id`,
+    { headers, signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS) },
+  );
+  if (redirectResponse.status === 404) return null;
+  if (!redirectResponse.ok) throw new Error(`Firestore slug redirect lookup failed (${redirectResponse.status})`);
+  const redirectDoc = (await redirectResponse.json()) as FirestoreRestDocument;
+  const productId = decodeFirestoreFields(redirectDoc.fields)["product_id"];
+  if (typeof productId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) return null;
+
+  const activeProducts = await runPublicFirestoreQuery({
+    from: [{ collectionId: "products" }],
+    select: buildFieldProjection(["id", "slug", "is_active"]),
+    where: {
+      compositeFilter: {
+        op: "AND",
+        filters: [
+          {
+            fieldFilter: {
+              field: { fieldPath: "id" },
+              op: "EQUAL",
+              value: { stringValue: productId },
+            },
+          },
+          {
+            fieldFilter: {
+              field: { fieldPath: "is_active" },
+              op: "EQUAL",
+              value: { booleanValue: true },
+            },
+          },
+        ],
+      },
+    },
+    limit: 1,
+  });
+  if (activeProducts.length === 0) return null;
+  const product = decodeFirestoreFields(activeProducts[0].fields);
+  const currentSlug = product["slug"];
+  return typeof currentSlug === "string" &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(currentSlug) && currentSlug !== cleanSlug
+    ? currentSlug
+    : null;
+}

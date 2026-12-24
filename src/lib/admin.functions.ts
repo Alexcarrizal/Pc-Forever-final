@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -189,31 +190,111 @@ export async function saveAdminProduct({
 
   try {
     if (existingId && currentData) {
-      const patch: Record<string, unknown> = {
-        updated_at: serverTimestamp(),
-      };
-      for (const [key, val] of Object.entries(values)) {
-        if (!isSameFirestoreValue(currentData[key], val)) {
-          patch[key] = val;
+      const previousSlug = String(currentData["slug"] ?? "");
+      if (previousSlug && previousSlug !== values.slug) {
+        const previousRedirectRef = doc(db, "product_slug_redirects", previousSlug);
+        const destinationRedirectRef = doc(db, "product_slug_redirects", values.slug);
+        await runTransaction(db, async (transaction) => {
+          const [freshProduct, previousRedirect, destinationRedirect, slugMatches] = await Promise.all([
+            transaction.get(ref),
+            transaction.get(previousRedirectRef),
+            transaction.get(destinationRedirectRef),
+            transaction.get(
+              query(collection(db, "products"), where("slug", "==", values.slug), limit(2)),
+            ),
+          ]);
+          if (!freshProduct.exists()) throw new Error("Producto no encontrado.");
+          if (slugMatches.docs.some((match) => match.id !== id)) {
+            throw new Error("Ya existe otro producto con ese slug.");
+          }
+          if (
+            previousRedirect.exists() &&
+            previousRedirect.data()["product_id"] !== id
+          ) {
+            throw new Error("El slug anterior ya está reservado por otra redirección.");
+          }
+          if (
+            destinationRedirect.exists() &&
+            destinationRedirect.data()["product_id"] !== id
+          ) {
+            throw new Error("El nuevo slug está reservado por una redirección de otro producto.");
+          }
+
+          const freshData = freshProduct.data();
+          if (freshData["slug"] !== previousSlug) {
+            throw new Error("El producto cambió mientras se guardaba. Recarga y vuelve a intentarlo.");
+          }
+          const patch: Record<string, unknown> = { updated_at: serverTimestamp() };
+          for (const [key, val] of Object.entries(values)) {
+            if (!isSameFirestoreValue(freshData[key], val)) patch[key] = val;
+          }
+          transaction.update(ref, patch);
+          if (previousRedirect.exists()) {
+            transaction.update(previousRedirectRef, { updated_at: serverTimestamp() });
+          } else {
+            transaction.set(previousRedirectRef, {
+              product_id: id,
+              created_at: serverTimestamp(),
+              updated_at: serverTimestamp(),
+            });
+          }
+          if (destinationRedirect.exists()) transaction.delete(destinationRedirectRef);
+        });
+      } else {
+        const patch: Record<string, unknown> = { updated_at: serverTimestamp() };
+        for (const [key, val] of Object.entries(values)) {
+          if (!isSameFirestoreValue(currentData[key], val)) patch[key] = val;
         }
+        await updateDoc(ref, patch);
       }
-      await updateDoc(ref, patch);
       return { ok: true, id };
     }
 
-    await setDoc(ref, {
-      id,
-      ...values,
-      transfer_price: null,
-      card_price: values.price,
-      wholesale_price: null,
-      rating: 5,
-      created_at: serverTimestamp(),
-      updated_at: serverTimestamp(),
+    const redirectRef = doc(db, "product_slug_redirects", values.slug);
+    await runTransaction(db, async (transaction) => {
+      const [existingProduct, existingRedirect, slugMatches] = await Promise.all([
+        transaction.get(ref),
+        transaction.get(redirectRef),
+        transaction.get(
+          query(collection(db, "products"), where("slug", "==", values.slug), limit(1)),
+        ),
+      ]);
+      if (existingProduct.exists()) {
+        throw new Error("El identificador del producto ya existe. Recarga y vuelve a intentarlo.");
+      }
+      if (slugMatches.size > 0) {
+        throw new Error("Ya existe otro producto con ese slug.");
+      }
+      if (existingRedirect.exists()) {
+        throw new Error("Ese slug está reservado como dirección anterior de otro producto.");
+      }
+      transaction.set(ref, {
+        id,
+        ...values,
+        transfer_price: null,
+        card_price: values.price,
+        wholesale_price: null,
+        rating: 5,
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
     });
     return { ok: true, id };
   } catch (error) {
-    if (error instanceof Error && error.message.includes("Producto no encontrado")) throw error;
+    if (
+      error instanceof Error &&
+      [
+        "Producto no encontrado",
+        "Ya existe otro producto con ese slug",
+        "El slug anterior ya está reservado",
+        "El nuevo slug está reservado",
+        "El producto cambió mientras se guardaba",
+        "El identificador del producto ya existe",
+        "Ese slug está reservado",
+      ].some((message) => error.message.includes(message))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }

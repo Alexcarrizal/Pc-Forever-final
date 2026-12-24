@@ -1,4 +1,4 @@
-import { collection, getDocs, limit, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
 import { z } from "zod";
 
 import {
@@ -9,6 +9,7 @@ import {
 import { db, handleFirestoreError, OperationType, tsToIso } from "@/lib/firebase";
 import {
   fetchActiveProductBySlugServer,
+  fetchActiveProductSlugRedirectServer,
   fetchActiveProductsServer,
   fetchPublicBrandsServer,
   fetchPublicCategoriesServer,
@@ -413,6 +414,34 @@ export async function getHomeCatalog(): Promise<{
     destacados,
     ofertas,
   };
+}
+
+/** Obtiene la URL vigente de un producto a partir de un slug histórico. */
+export async function getProductRedirectTarget({ data }: { data: { slug: string } }): Promise<string | null> {
+  const parsed = z.object({ slug: z.string().trim().min(1).max(120) }).parse(data);
+  if (typeof window === "undefined") return fetchActiveProductSlugRedirectServer(parsed.slug);
+  try {
+    const redirectSnap = await getDoc(doc(db, "product_slug_redirects", parsed.slug));
+    if (!redirectSnap.exists()) return null;
+    const productId = redirectSnap.data()["product_id"];
+    if (typeof productId !== "string" || !productId) return null;
+    const activeProductSnap = await getDocs(
+      query(
+        collection(db, "products"),
+        where("id", "==", productId),
+        where("is_active", "==", true),
+        limit(1),
+      ),
+    );
+    const product = activeProductSnap.docs[0]?.data();
+    const currentSlug = product?.["slug"];
+    return typeof currentSlug === "string" &&
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(currentSlug) && currentSlug !== parsed.slug
+      ? currentSlug
+      : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `product_slug_redirects/${parsed.slug}`);
+  }
 }
 
 export async function getProductDetail({ data }: { data: { slug: string } }) {
