@@ -195,12 +195,18 @@ export async function saveAdminProduct({
         const previousRedirectRef = doc(db, "product_slug_redirects", previousSlug);
         const destinationRedirectRef = doc(db, "product_slug_redirects", values.slug);
         await runTransaction(db, async (transaction) => {
-          const [freshProduct, previousRedirect, destinationRedirect] = await Promise.all([
+          const [freshProduct, previousRedirect, destinationRedirect, slugMatches] = await Promise.all([
             transaction.get(ref),
             transaction.get(previousRedirectRef),
             transaction.get(destinationRedirectRef),
+            transaction.get(
+              query(collection(db, "products"), where("slug", "==", values.slug), limit(2)),
+            ),
           ]);
           if (!freshProduct.exists()) throw new Error("Producto no encontrado.");
+          if (slugMatches.docs.some((match) => match.id !== id)) {
+            throw new Error("Ya existe otro producto con ese slug.");
+          }
           if (
             previousRedirect.exists() &&
             previousRedirect.data()["product_id"] !== id
@@ -246,12 +252,18 @@ export async function saveAdminProduct({
 
     const redirectRef = doc(db, "product_slug_redirects", values.slug);
     await runTransaction(db, async (transaction) => {
-      const [existingProduct, existingRedirect] = await Promise.all([
+      const [existingProduct, existingRedirect, slugMatches] = await Promise.all([
         transaction.get(ref),
         transaction.get(redirectRef),
+        transaction.get(
+          query(collection(db, "products"), where("slug", "==", values.slug), limit(1)),
+        ),
       ]);
       if (existingProduct.exists()) {
         throw new Error("El identificador del producto ya existe. Recarga y vuelve a intentarlo.");
+      }
+      if (slugMatches.size > 0) {
+        throw new Error("Ya existe otro producto con ese slug.");
       }
       if (existingRedirect.exists()) {
         throw new Error("Ese slug está reservado como dirección anterior de otro producto.");
