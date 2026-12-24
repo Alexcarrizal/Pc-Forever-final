@@ -411,16 +411,36 @@ export async function fetchActiveProductSlugRedirectServer(slug: string): Promis
   const productId = decodeFirestoreFields(redirectDoc.fields)["product_id"];
   if (typeof productId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) return null;
 
-  const productResponse = await fetch(
-    `${base}/products/${encodeURIComponent(productId)}?mask.fieldPaths=slug&mask.fieldPaths=is_active`,
-    { headers, signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS) },
-  );
-  if (productResponse.status === 404) return null;
-  if (!productResponse.ok) throw new Error(`Firestore redirect target lookup failed (${productResponse.status})`);
-  const productDoc = (await productResponse.json()) as FirestoreRestDocument;
-  const product = decodeFirestoreFields(productDoc.fields);
+  const activeProducts = await runPublicFirestoreQuery({
+    from: [{ collectionId: "products" }],
+    select: buildFieldProjection(["id", "slug", "is_active"]),
+    where: {
+      compositeFilter: {
+        op: "AND",
+        filters: [
+          {
+            fieldFilter: {
+              field: { fieldPath: "id" },
+              op: "EQUAL",
+              value: { stringValue: productId },
+            },
+          },
+          {
+            fieldFilter: {
+              field: { fieldPath: "is_active" },
+              op: "EQUAL",
+              value: { booleanValue: true },
+            },
+          },
+        ],
+      },
+    },
+    limit: 1,
+  });
+  if (activeProducts.length === 0) return null;
+  const product = decodeFirestoreFields(activeProducts[0].fields);
   const currentSlug = product["slug"];
-  return product["is_active"] === true && typeof currentSlug === "string" &&
+  return typeof currentSlug === "string" &&
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(currentSlug) && currentSlug !== cleanSlug
     ? currentSlug
     : null;

@@ -425,11 +425,17 @@ export async function getProductRedirectTarget({ data }: { data: { slug: string 
     if (!redirectSnap.exists()) return null;
     const productId = redirectSnap.data()["product_id"];
     if (typeof productId !== "string" || !productId) return null;
-    const productSnap = await getDoc(doc(db, "products", productId));
-    if (!productSnap.exists()) return null;
-    const product = productSnap.data();
-    const currentSlug = product["slug"];
-    return product["is_active"] === true && typeof currentSlug === "string" &&
+    const activeProductSnap = await getDocs(
+      query(
+        collection(db, "products"),
+        where("id", "==", productId),
+        where("is_active", "==", true),
+        limit(1),
+      ),
+    );
+    const product = activeProductSnap.docs[0]?.data();
+    const currentSlug = product?.["slug"];
+    return typeof currentSlug === "string" &&
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(currentSlug) && currentSlug !== parsed.slug
       ? currentSlug
       : null;
