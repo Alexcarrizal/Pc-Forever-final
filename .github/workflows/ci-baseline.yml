@@ -1,3 +1,4 @@
+# Reference run against the unchanged main codebase.
 name: CI baseline reference
 
 on:
