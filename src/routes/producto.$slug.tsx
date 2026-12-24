@@ -127,7 +127,8 @@ export const Route = createFileRoute("/producto/$slug")({
       const destination = await getProductRedirectTarget({ data: { slug: params.slug } });
       if (destination) {
         throw redirect({
-          href: `/producto/${encodeURIComponent(destination)}`,
+          to: "/producto/$slug",
+          params: { slug: destination },
           statusCode: 301,
         });
       }
