@@ -393,3 +393,35 @@ export async function fetchActiveProductBySlugServer(
   const first = docs[0];
   return first ? pickPublicProductDoc(first) : null;
 }
+
+/** Resuelve un slug histórico a la dirección vigente de un producto activo. */
+export async function fetchActiveProductSlugRedirectServer(slug: string): Promise<string | null> {
+  const cleanSlug = slug.trim();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanSlug) || cleanSlug.length > 120) return null;
+  const { projectId, firestoreDatabaseId, apiKey } = getValidatedPublicFirebaseConfig();
+  const base = getFirestoreDocumentsBaseUrl(projectId, firestoreDatabaseId);
+  const headers = { "x-goog-api-key": apiKey };
+  const redirectResponse = await fetch(
+    `${base}/product_slug_redirects/${encodeURIComponent(cleanSlug)}?mask.fieldPaths=product_id`,
+    { headers, signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS) },
+  );
+  if (redirectResponse.status === 404) return null;
+  if (!redirectResponse.ok) throw new Error(`Firestore slug redirect lookup failed (${redirectResponse.status})`);
+  const redirectDoc = (await redirectResponse.json()) as FirestoreRestDocument;
+  const productId = decodeFirestoreFields(redirectDoc.fields)["product_id"];
+  if (typeof productId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) return null;
+
+  const productResponse = await fetch(
+    `${base}/products/${encodeURIComponent(productId)}?mask.fieldPaths=slug&mask.fieldPaths=is_active`,
+    { headers, signal: AbortSignal.timeout(FIRESTORE_REST_TIMEOUT_MS) },
+  );
+  if (productResponse.status === 404) return null;
+  if (!productResponse.ok) throw new Error(`Firestore redirect target lookup failed (${productResponse.status})`);
+  const productDoc = (await productResponse.json()) as FirestoreRestDocument;
+  const product = decodeFirestoreFields(productDoc.fields);
+  const currentSlug = product["slug"];
+  return product["is_active"] === true && typeof currentSlug === "string" &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(currentSlug) && currentSlug !== cleanSlug
+    ? currentSlug
+    : null;
+}

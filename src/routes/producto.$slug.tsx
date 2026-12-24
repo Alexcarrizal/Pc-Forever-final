@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, createFileRoute, isNotFound, notFound, useRouter } from "@tanstack/react-router";
+import { Link, createFileRoute, isNotFound, notFound, redirect, useRouter } from "@tanstack/react-router";
 import {
   Cpu,
   CreditCard,
@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { CatalogProduct } from "@/lib/catalog.functions";
-import { getProductDetail } from "@/lib/catalog.functions";
+import { getProductDetail, getProductRedirectTarget } from "@/lib/catalog.functions";
 import { PAYMENT_OPTIONS } from "@/lib/checkout-options";
 import { WHATSAPP_URL, formatMXN } from "@/lib/store-data";
 import {
@@ -123,7 +123,16 @@ function PaymentOptionsSection({ price }: { price: number }) {
 export const Route = createFileRoute("/producto/$slug")({
   loader: async ({ params }) => {
     const result = await getProductDetail({ data: { slug: params.slug } });
-    if (!result) throw notFound();
+    if (!result) {
+      const destination = await getProductRedirectTarget({ data: { slug: params.slug } });
+      if (destination) {
+        throw redirect({
+          href: `/producto/${encodeURIComponent(destination)}`,
+          statusCode: 301,
+        });
+      }
+      throw notFound();
+    }
     return result;
   },
   head: ({ loaderData, match }) => {

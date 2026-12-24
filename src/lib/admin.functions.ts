@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -189,15 +190,57 @@ export async function saveAdminProduct({
 
   try {
     if (existingId && currentData) {
-      const patch: Record<string, unknown> = {
-        updated_at: serverTimestamp(),
-      };
-      for (const [key, val] of Object.entries(values)) {
-        if (!isSameFirestoreValue(currentData[key], val)) {
-          patch[key] = val;
+      const previousSlug = String(currentData["slug"] ?? "");
+      if (previousSlug && previousSlug !== values.slug) {
+        const previousRedirectRef = doc(db, "product_slug_redirects", previousSlug);
+        const destinationRedirectRef = doc(db, "product_slug_redirects", values.slug);
+        await runTransaction(db, async (transaction) => {
+          const [freshProduct, previousRedirect, destinationRedirect] = await Promise.all([
+            transaction.get(ref),
+            transaction.get(previousRedirectRef),
+            transaction.get(destinationRedirectRef),
+          ]);
+          if (!freshProduct.exists()) throw new Error("Producto no encontrado.");
+          if (
+            previousRedirect.exists() &&
+            previousRedirect.data()["product_id"] !== id
+          ) {
+            throw new Error("El slug anterior ya está reservado por otra redirección.");
+          }
+          if (
+            destinationRedirect.exists() &&
+            destinationRedirect.data()["product_id"] !== id
+          ) {
+            throw new Error("El nuevo slug está reservado por una redirección de otro producto.");
+          }
+
+          const freshData = freshProduct.data();
+          if (freshData["slug"] !== previousSlug) {
+            throw new Error("El producto cambió mientras se guardaba. Recarga y vuelve a intentarlo.");
+          }
+          const patch: Record<string, unknown> = { updated_at: serverTimestamp() };
+          for (const [key, val] of Object.entries(values)) {
+            if (!isSameFirestoreValue(freshData[key], val)) patch[key] = val;
+          }
+          transaction.update(ref, patch);
+          if (previousRedirect.exists()) {
+            transaction.update(previousRedirectRef, { updated_at: serverTimestamp() });
+          } else {
+            transaction.set(previousRedirectRef, {
+              product_id: id,
+              created_at: serverTimestamp(),
+              updated_at: serverTimestamp(),
+            });
+          }
+          if (destinationRedirect.exists()) transaction.delete(destinationRedirectRef);
+        });
+      } else {
+        const patch: Record<string, unknown> = { updated_at: serverTimestamp() };
+        for (const [key, val] of Object.entries(values)) {
+          if (!isSameFirestoreValue(currentData[key], val)) patch[key] = val;
         }
+        await updateDoc(ref, patch);
       }
-      await updateDoc(ref, patch);
       return { ok: true, id };
     }
 

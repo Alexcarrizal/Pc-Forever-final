@@ -56,3 +56,12 @@ test("Dirty Dozen #9, #10, #11, #12: strict server timestamps, immutable fields,
   assert.match(rulesSource, /function isValidId\(id\)\s*\{\s*return id is string && id\.size\(\) >= 1 && id\.size\(\) <= 128 && id\.matches\('\^\[a-zA-Z0-9_\\\\-\]\+\$'\);\s*\}/);
   assert.match(rulesSource, /isOptionalString\(data, 'full_name', 100\)/);
 });
+
+
+test("product slug redirects are publicly readable by exact slug and admin-write-only", () => {
+  assert.match(rulesSource, /match \/product_slug_redirects\/\{slug\}[\s\S]*allow get: if isValidSlug\(slug\);/);
+  assert.match(rulesSource, /match \/product_slug_redirects\/\{slug\}[\s\S]*allow list: if isAdmin\(\);/);
+  assert.match(rulesSource, /match \/product_slug_redirects\/\{slug\}[\s\S]*allow create: if isAdmin\(\)/);
+  assert.match(rulesSource, /match \/product_slug_redirects\/\{slug\}[\s\S]*request\.resource\.data\.keys\(\)\.hasOnly\(\['product_id', 'created_at', 'updated_at'\]\)/);
+  assert.match(rulesSource, /match \/product_slug_redirects\/\{slug\}[\s\S]*allow delete: if isAdmin\(\)/);
+});

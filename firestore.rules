@@ -502,6 +502,28 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(productId) && isAdmin();
     }
 
+    // Los slugs históricos solo exponen el ID del producto; las escrituras son exclusivas de administradores.
+    match /product_slug_redirects/{slug} {
+      allow get: if isValidSlug(slug);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidSlug(slug) &&
+        request.resource.data.keys().hasAll(['product_id', 'created_at', 'updated_at']) &&
+        request.resource.data.keys().hasOnly(['product_id', 'created_at', 'updated_at']) &&
+        isValidId(request.resource.data.product_id) &&
+        request.resource.data.created_at == request.time &&
+        request.resource.data.updated_at == request.time &&
+        exists(/databases/$(database)/documents/products/$(request.resource.data.product_id));
+      allow update: if isAdmin() &&
+        isValidSlug(slug) &&
+        request.resource.data.keys().hasAll(['product_id', 'created_at', 'updated_at']) &&
+        request.resource.data.keys().hasOnly(['product_id', 'created_at', 'updated_at']) &&
+        request.resource.data.product_id == resource.data.product_id &&
+        request.resource.data.created_at == resource.data.created_at &&
+        request.resource.data.updated_at == request.time;
+      allow delete: if isAdmin() && isValidSlug(slug);
+    }
+
     match /product_pricing/{productId} {
       allow get: if isSignedIn() && isValidId(productId) && isAdmin();
       allow list: if isAdmin();
