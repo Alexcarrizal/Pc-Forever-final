@@ -244,15 +244,28 @@ export async function saveAdminProduct({
       return { ok: true, id };
     }
 
-    await setDoc(ref, {
-      id,
-      ...values,
-      transfer_price: null,
-      card_price: values.price,
-      wholesale_price: null,
-      rating: 5,
-      created_at: serverTimestamp(),
-      updated_at: serverTimestamp(),
+    const redirectRef = doc(db, "product_slug_redirects", values.slug);
+    await runTransaction(db, async (transaction) => {
+      const [existingProduct, existingRedirect] = await Promise.all([
+        transaction.get(ref),
+        transaction.get(redirectRef),
+      ]);
+      if (existingProduct.exists()) {
+        throw new Error("El identificador del producto ya existe. Recarga y vuelve a intentarlo.");
+      }
+      if (existingRedirect.exists()) {
+        throw new Error("Ese slug está reservado como dirección anterior de otro producto.");
+      }
+      transaction.set(ref, {
+        id,
+        ...values,
+        transfer_price: null,
+        card_price: values.price,
+        wholesale_price: null,
+        rating: 5,
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
     });
     return { ok: true, id };
   } catch (error) {
