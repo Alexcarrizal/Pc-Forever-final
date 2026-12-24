@@ -37,7 +37,8 @@ jobs:
       # The repository currently has thousands of pre-existing Prettier violations.
       # Keep all other ESLint rules active without reformatting unrelated files.
       - name: Run ESLint (excluding repository-wide Prettier rule)
-        run: bunx eslint . --rule 'prettier/prettier: off'
+        run: >-
+          bunx eslint . --rule 'prettier/prettier: off'
 
       - name: Run test suite
         run: bun test
